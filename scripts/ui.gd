@@ -99,10 +99,10 @@ func _text_label(text: String, font := 20, outline := 6) -> Label:
 
 func _build_hud() -> void:
 	hud_info = _text_label("", 22, 7)
-	hud_info.position = Vector2(18, 12)
+	hud_info.position = Vector2(48, 26)
 	root.add_child(hud_info)
 	hint_label = _text_label("", 18, 6)
-	hint_label.position = Vector2(18, 78)
+	hint_label.position = Vector2(48, 96)
 	root.add_child(hint_label)
 
 	cry_label = _text_label("Waaah!", 26, 8)
@@ -122,10 +122,10 @@ func _build_hud() -> void:
 func _build_top_buttons() -> void:
 	var flow := HFlowContainer.new()
 	flow.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	flow.offset_left = -720
-	flow.offset_right = -10
-	flow.offset_top = 10
-	flow.offset_bottom = 120
+	flow.offset_left = -800
+	flow.offset_right = -56
+	flow.offset_top = 30
+	flow.offset_bottom = 150
 	flow.alignment = FlowContainer.ALIGNMENT_END
 	flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	flow.add_theme_constant_override("h_separation", 6)
@@ -160,20 +160,20 @@ func _build_touch() -> void:
 
 	stick = Stick.new()
 	stick.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	stick.offset_left = 16
-	stick.offset_top = -306
+	stick.offset_left = 36
+	stick.offset_top = -324
 	stick.offset_right = 296
-	stick.offset_bottom = -26
+	stick.offset_bottom = -64
 	touch_root.add_child(stick)
 
 	var btn_bg := Color(0.06, 0.08, 0.14, 0.55)
 	var btn_green := Color(0.18, 0.48, 0.28, 0.62)
 	btn_use = _mk_btn("E", Vector2(156, 156), 40)
 	btn_use.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn_use.offset_left = -180
-	btn_use.offset_top = -180
-	btn_use.offset_right = -24
-	btn_use.offset_bottom = -24
+	btn_use.offset_left = -220
+	btn_use.offset_top = -220
+	btn_use.offset_right = -64
+	btn_use.offset_bottom = -64
 	btn_use.add_theme_stylebox_override("normal", _style(btn_green, 78))
 	btn_use.add_theme_stylebox_override("hover", _style(btn_green, 78))
 	btn_use.add_theme_stylebox_override("pressed", _style(Color(0.25, 0.62, 0.36, 0.8), 78))
@@ -181,28 +181,28 @@ func _build_touch() -> void:
 
 	btn_jump = _mk_btn("Jump", Vector2(120, 100), 22)
 	btn_jump.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn_jump.offset_left = -316
-	btn_jump.offset_top = -156
-	btn_jump.offset_right = -196
-	btn_jump.offset_bottom = -56
+	btn_jump.offset_left = -352
+	btn_jump.offset_top = -172
+	btn_jump.offset_right = -232
+	btn_jump.offset_bottom = -72
 	btn_jump.add_theme_stylebox_override("normal", _style(btn_bg, 50))
 	btn_jump.add_theme_stylebox_override("hover", _style(btn_bg, 50))
 	touch_root.add_child(btn_jump)
 
 	btn_sneak = _mk_btn("Sneak", Vector2(140, 76), 22)
 	btn_sneak.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn_sneak.offset_left = -340
-	btn_sneak.offset_top = -262
-	btn_sneak.offset_right = -196
-	btn_sneak.offset_bottom = -184
+	btn_sneak.offset_left = -352
+	btn_sneak.offset_top = -272
+	btn_sneak.offset_right = -212
+	btn_sneak.offset_bottom = -196
 	touch_root.add_child(btn_sneak)
 
 	btn_crawl = _mk_btn("Crawl", Vector2(160, 76), 22)
 	btn_crawl.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	btn_crawl.offset_left = -184
-	btn_crawl.offset_top = -270
-	btn_crawl.offset_right = -24
-	btn_crawl.offset_bottom = -192
+	btn_crawl.offset_left = -224
+	btn_crawl.offset_top = -308
+	btn_crawl.offset_right = -64
+	btn_crawl.offset_bottom = -232
 	touch_root.add_child(btn_crawl)
 
 	btn_use.button_down.connect(func(): use_pressed.emit())

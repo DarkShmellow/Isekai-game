@@ -186,6 +186,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
+		if ui.stick.owns_touch(sd.index):
+			return
 		_look(sd.relative.x, sd.relative.y, 0.006)
 	elif event is InputEventMouseMotion:
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
