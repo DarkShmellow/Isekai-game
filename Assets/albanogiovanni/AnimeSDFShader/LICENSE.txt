@@ -1,0 +1,11 @@
+Godot 4 Stylized Anime Shader Kit — by albanogiovanni
+Source: https://github.com/albanogiovanni/godot-anime-sdf-shader
+License: MIT (see LICENSE in this folder). Keep the copyright notice.
+
+This pack has shaders only. It has no character model.
+The face shader needs an SDF shadow texture. VRoid/VRM models do not include one.
+
+Files:
+- shaders/face/    : SDF anime face shader (+ visual shader)
+- shaders/body/    : anime body/hair/clothes shader (+ visual shader)
+- shaders/outline/ : dynamic outline shaders (+ visual shader)
