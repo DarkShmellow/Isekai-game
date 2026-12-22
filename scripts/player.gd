@@ -125,13 +125,35 @@ func update(dt: float, input: Dictionary, boxes: Array, circles: Array, boundary
 	var radius := 0.3 * s + 0.08
 	pos = W.box_clamp(pos, radius, boxes, circles)
 	if boundary != null:
-		var bv: Vector3 = boundary  # x, z, radius
-		var dx := pos.x - bv.x
-		var dz := pos.z - bv.y
-		var dd := sqrt(dx * dx + dz * dz)
-		if dd > bv.z:
-			pos.x = bv.x + (dx / dd) * bv.z
-			pos.z = bv.y + (dz / dd) * bv.z
+		if boundary is Dictionary:
+			# two walk areas: the village circle and the showcase rectangle to the north
+			var bd: Dictionary = boundary
+			var circ: Vector3 = bd["circle"]  # x, z, radius
+			var rect: Rect2 = bd["rect"]      # x, z, width, depth
+			var dx0 := pos.x - circ.x
+			var dz0 := pos.z - circ.y
+			var dd0 := sqrt(dx0 * dx0 + dz0 * dz0)
+			var in_c := dd0 <= circ.z
+			var in_r := rect.has_point(Vector2(pos.x, pos.z))
+			if not in_c and not in_r:
+				var cx := circ.x + (dx0 / dd0) * circ.z if dd0 > 1e-6 else circ.x + circ.z
+				var cz := circ.y + (dz0 / dd0) * circ.z if dd0 > 1e-6 else circ.y
+				var rx := clampf(pos.x, rect.position.x, rect.end.x)
+				var rz := clampf(pos.z, rect.position.y, rect.end.y)
+				if Vector2(pos.x - rx, pos.z - rz).length_squared() <= Vector2(pos.x - cx, pos.z - cz).length_squared():
+					pos.x = rx
+					pos.z = rz
+				else:
+					pos.x = cx
+					pos.z = cz
+		else:
+			var bv: Vector3 = boundary  # x, z, radius
+			var dx := pos.x - bv.x
+			var dz := pos.z - bv.y
+			var dd := sqrt(dx * dx + dz * dz)
+			if dd > bv.z:
+				pos.x = bv.x + (dx / dd) * bv.z
+				pos.z = bv.y + (dz / dd) * bv.z
 
 	if is_crawling:
 		rig.mode = "crawl"

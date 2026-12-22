@@ -3,6 +3,7 @@ extends CanvasLayer
 # All 2D interface: HUD, tester buttons, touch controls and the three screens.
 
 signal start_pressed
+signal vroid_pressed
 signal rebirth_pressed
 signal wake_pressed
 signal debug_pressed
@@ -40,6 +41,7 @@ var btn_crawl: Button
 var btn_jump: Button
 var btn_use: Button
 var title_screen: Control
+var btn_vroid: Button
 var death_screen: Control
 var death_text: Label
 var btn_rebirth: Button
@@ -261,9 +263,12 @@ func _build_screens() -> void:
 	title_screen = t[0]
 	var tv: VBoxContainer = t[1]
 	_screen_label(tv, "Another World", 52)
-	_screen_label(tv, "An isekai life simulator", 22)
-	_screen_label(tv, "You are a high school student in Japan.\nGo to school...", 20)
-	var start_btn := _big_btn("Start")
+	_screen_label(tv, "Step 1 — Make your character in VRoid Studio", 26)
+	_screen_label(tv, "VRoid Studio is a free app for making anime characters.\nMake your character there. Then come back and press Continue.\nNext you spawn in the city. Then your new life starts.", 20)
+	btn_vroid = _big_btn("Open VRoid Studio")
+	tv.add_child(btn_vroid)
+	btn_vroid.pressed.connect(func(): vroid_pressed.emit())
+	var start_btn := _big_btn("Continue — Go to the city")
 	tv.add_child(start_btn)
 	start_btn.pressed.connect(func(): start_pressed.emit())
 	title_screen.visible = false

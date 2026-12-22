@@ -15,11 +15,11 @@ var env: Environment
 var city: City
 var village: Village
 var house: House
+var showcase: Showcase
 var rng: RandomNumberGenerator
 var people: Array = []
 var father: Npc.Person
 var mother: Npc.Person
-var hero: Hero
 var player: Player
 var ui: GameUI
 
@@ -96,13 +96,10 @@ func _ready() -> void:
 	father = built["father"]
 	mother = built["mother"]
 
-	# the father is the showcase character: a detailed anime man who walks in circles around the house
-	father.busy = true
-	hero = Hero.new()
-	hero.root.position = Vector3(0, 0, 22.0 - house.walk_b)
-	village.group.remove_child(father.rig.root)
-	village.group.add_child(hero.root)
-	father.rig = hero
+	# the pack showcase: it sits north of the village, outside it
+	showcase = Showcase.new()
+	add_child(showcase.group)
+	showcase.group.visible = false
 
 	var student_rig := Human.new({"hair": 0x2b1d1a, "shirt": 0xf2f2f2, "pants": 0x2b3a66, "scale": 0.95})
 	add_child(student_rig.root)
@@ -118,6 +115,7 @@ func _ready() -> void:
 	ui = GameUI.new()
 	add_child(ui)
 	ui.start_pressed.connect(_start_city)
+	ui.vroid_pressed.connect(_open_vroid)
 	ui.rebirth_pressed.connect(_on_rebirth)
 	ui.wake_pressed.connect(_enter_village)
 	ui.debug_pressed.connect(_toggle_debug)
@@ -304,7 +302,11 @@ func _show_title() -> void:
 	ui.rebirth_screen.visible = false
 	city.group.visible = true
 	village.group.visible = false
+	showcase.group.visible = false
 	player.update_camera(camera)
+
+func _open_vroid() -> void:
+	OS.shell_open("https://vroid.com/en/studio")
 
 func _start_city() -> void:
 	state = S.CITY
@@ -314,6 +316,7 @@ func _start_city() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	city.group.visible = true
 	village.group.visible = false
+	showcase.group.visible = false
 	city.reset_truck()
 	player.village = false
 	player.age = 0.0
@@ -359,6 +362,7 @@ func _enter_village() -> void:
 	ui.set_click_note(true)
 	city.group.visible = false
 	village.group.visible = true
+	showcase.group.visible = true
 
 	var old_root: Node = player.rig.root
 	if old_root.get_parent() != null:
@@ -673,17 +677,11 @@ func _update_village(dt: float) -> void:
 		player.age += dt * rate
 	village.update(dt, game_time)
 
-	# the showcase man walks in circles around the house on the grass
-	var ang := game_time * 0.42
-	var hx: float = sin(ang) * house.walk_a
-	var hz: float = 22.0 + cos(ang) * house.walk_b
-	hero.root.position = Vector3(hx, 0, hz)
-	hero.root.rotation.y = atan2(cos(ang) * house.walk_a, -sin(ang) * house.walk_b)
-	hero.mode = "walk"
-	hero.animate(dt, 2.0)
-	father.pos = Vector3(hx, 0, hz)
-
-	player.update(dt, _keys(), house.colliders(), village.circles, Vector3(0, 0, 59))
+	var cols: Array = house.colliders()
+	cols.append_array(showcase.boxes)
+	var circs: Array = village.circles
+	circs.append_array(showcase.circles)
+	player.update(dt, _keys(), cols, circs, showcase.boundary())
 
 	_update_mom(dt)
 	Npc.update_people(people, village, day_time, dt, freeze)
@@ -692,9 +690,16 @@ func _update_village(dt: float) -> void:
 		player.rig.root.position = player.pos
 		player.rig.root.rotation.y = player.yaw
 	var inside: bool = house.is_inside(player.pos)
+	var sh = showcase.inside_of(player.pos)
 	house.update(dt, inside)
+	showcase.update(player.pos)
 	player.cam_zoom = 1.0
-	player.cam_bounds = house.cam_bounds if inside else null
+	if inside:
+		player.cam_bounds = house.cam_bounds
+	elif sh != null:
+		player.cam_bounds = sh["cam"]
+	else:
+		player.cam_bounds = null
 	player.update_camera(camera)
 
 	ui.btn_cry.visible = player.age < 4.5 and not player.held
@@ -733,6 +738,9 @@ func _update_hud() -> void:
 	var mm := int(floor((day_time - float(hh)) * 60.0))
 	ui.set_toggle_state(player.sneak and not player.held, player.crawl and not player.held)
 	var loc := "Your home" if house.is_inside(player.pos) else "Elden Village"
+	var sh_name: String = showcase.place_name(player.pos)
+	if sh_name != "":
+		loc = sh_name
 	var st := player.stage()
 	var stage_txt := "in mother's arms" if player.held else ("baby" if st == "baby" else ("crawling" if st == "crawl" else ("child" if st == "kid" else "adult")))
 	ui.hud_info.text = "%s — Day %d, %02d:%02d\nAge: %dy %dm (%s)" % [loc, day, hh, mm, yrs, mos, stage_txt]
@@ -813,7 +821,7 @@ func _update_debug(dt: float) -> void:
 		if update_text:
 			l.text = _person_text(p)
 		var sc: float = p.rig.root.scale.x
-		var base: Vector3 = father.pos if p.id == father.id else p.rig.root.position
+		var base: Vector3 = p.rig.root.position
 		l.position = Vector3(base.x, base.y + 1.95 * sc + 0.15, base.z)
 		l.visible = true
 
@@ -832,12 +840,8 @@ func _rebuild_debug_lines() -> void:
 		pass
 	_debug_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
 	var head_y := func(p) -> float:
-		if p.id == father.id:
-			return father.pos.y + 2.0
 		return p.rig.root.position.y + 1.95 * p.rig.root.scale.x + 0.1
 	var pos_of := func(p) -> Vector3:
-		if p.id == father.id:
-			return Vector3(father.pos.x, head_y.call(p), father.pos.z)
 		return Vector3(p.rig.root.position.x, head_y.call(p), p.rig.root.position.z)
 	var seg := func(a: Vector3, b: Vector3, c: Color) -> void:
 		_debug_mesh.surface_set_color(c)
