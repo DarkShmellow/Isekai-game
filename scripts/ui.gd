@@ -26,12 +26,16 @@ const HAIRS := [0x1a1a1a, 0x2b1d1a, 0x5a3a22, 0xb07a3a, 0xe8c56a, 0xc94a4a, 0x5a
 const EYES := [0x2a2a2a, 0x3a5a8a, 0x4a7a4a, 0x7a5a3a, 0x8a3a3a, 0x6a3a8a]
 const SHIRTS := [0xc94a4a, 0x4a6fa5, 0x3f7a5a, 0xd9a05a, 0xe8e8f0, 0x6a4a8a, 0x3a3a44]
 const PANTS := [0x2b3a66, 0x3a3a4a, 0x5a4636, 0x4a5a6a, 0x6a4a5a]
-const STYLES := ["short", "long", "ponytail", "bun", "spiky"]
-const STYLE_NAMES := ["Short", "Long", "Ponytail", "Bun", "Spiky"]
+const STYLES := ["short", "long", "bob", "ponytail", "twin", "bun", "spiky"]
+const STYLE_NAMES := ["Short", "Long", "Bob", "Ponytail", "Twin tails", "Bun", "Spiky"]
+const EYE_STYLES := ["round", "sharp", "soft"]
+const EYE_STYLE_NAMES := ["Big round", "Sharp", "Soft"]
+const OUTFITS := ["pants", "skirt", "shorts"]
+const OUTFIT_NAMES := ["Pants", "Skirt", "Shorts"]
 const HEIGHT_NAMES := ["Small", "Normal", "Tall"]
 const HEIGHT_SCALE := [0.92, 1.0, 1.08]
 
-var look := {"female": false, "style": 0, "skin": 1, "hair": 1, "eye": 0, "shirt": 1, "pants": 0, "height": 1}
+var look := {"female": false, "style": 0, "eyes": 0, "skin": 1, "hair": 1, "eye": 0, "shirt": 1, "outfit": 0, "pants": 0, "height": 1}
 var _maker_rows: Array = []
 
 var touch_active := false
@@ -293,27 +297,31 @@ func _build_screens() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(spacer)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _style(Color(0.06, 0.08, 0.16, 0.86), 24, Color(1, 1, 1, 0.3)))
+	panel.add_theme_stylebox_override("panel", _style(Color(0.06, 0.08, 0.16, 0.92), 24, Color(1, 1, 1, 0.3)))
 	panel.custom_minimum_size = Vector2(540, 0)
 	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(panel)
 	var tv := VBoxContainer.new()
-	tv.add_theme_constant_override("separation", 6)
+	tv.add_theme_constant_override("separation", 4)
 	panel.add_child(tv)
-	_screen_label(tv, "Another World", 38)
-	_screen_label(tv, "Make your character", 22)
+	_screen_label(tv, "Another World", 34)
+	_screen_label(tv, "Make your character", 20)
 	_maker_row(tv, "Body", "female", "text")
 	_maker_row(tv, "Hair style", "style", "text")
 	_maker_row(tv, "Hair color", "hair", "color")
+	_maker_row(tv, "Eye shape", "eyes", "text")
 	_maker_row(tv, "Eye color", "eye", "color")
 	_maker_row(tv, "Skin", "skin", "color")
-	_maker_row(tv, "Shirt", "shirt", "color")
-	_maker_row(tv, "Pants", "pants", "color")
+	_maker_row(tv, "Top", "shirt", "color")
+	_maker_row(tv, "Outfit", "outfit", "text")
+	_maker_row(tv, "Bottom", "pants", "color")
 	_maker_row(tv, "Height", "height", "text")
 	var start_btn := _big_btn("Continue — Go to the city")
+	start_btn.custom_minimum_size = Vector2(240, 56)
+	start_btn.add_theme_font_size_override("font_size", 26)
 	tv.add_child(start_btn)
 	start_btn.pressed.connect(func(): start_pressed.emit())
-	_screen_label(tv, "Next you spawn in the city. Then your new life starts.", 16)
+	_screen_label(tv, "Next you spawn in the city. Then your new life starts.", 15)
 	_refresh_maker()
 	title_screen.visible = false
 
@@ -348,15 +356,15 @@ func _maker_row(vb: VBoxContainer, title: String, key: String, kind: String) -> 
 	var name_l := Label.new()
 	name_l.text = title
 	name_l.custom_minimum_size = Vector2(130, 0)
-	name_l.add_theme_font_size_override("font_size", 19)
+	name_l.add_theme_font_size_override("font_size", 18)
 	name_l.add_theme_color_override("font_color", Color.WHITE)
 	row.add_child(name_l)
-	var prev := _mk_btn("<", Vector2(46, 38), 20)
+	var prev := _mk_btn("<", Vector2(46, 34), 19)
 	row.add_child(prev)
 	var mid := CenterContainer.new()
-	mid.custom_minimum_size = Vector2(190, 38)
+	mid.custom_minimum_size = Vector2(190, 34)
 	row.add_child(mid)
-	var next := _mk_btn(">", Vector2(46, 38), 20)
+	var next := _mk_btn(">", Vector2(46, 34), 19)
 	row.add_child(next)
 	vb.add_child(row)
 	var entry := {"key": key, "kind": kind, "frame": null, "label": null}
@@ -368,7 +376,7 @@ func _maker_row(vb: VBoxContainer, title: String, key: String, kind: String) -> 
 		entry["frame"] = sw
 	else:
 		var val := Label.new()
-		val.add_theme_font_size_override("font_size", 19)
+		val.add_theme_font_size_override("font_size", 18)
 		val.add_theme_color_override("font_color", Color.WHITE)
 		mid.add_child(val)
 		entry["label"] = val
@@ -382,6 +390,10 @@ func _step_look(key: String, d: int) -> void:
 			look["female"] = not look["female"]
 		"style":
 			look["style"] = posmod(int(look["style"]) + d, STYLES.size())
+		"eyes":
+			look["eyes"] = posmod(int(look["eyes"]) + d, EYE_STYLES.size())
+		"outfit":
+			look["outfit"] = posmod(int(look["outfit"]) + d, OUTFITS.size())
 		"skin":
 			look["skin"] = posmod(int(look["skin"]) + d, SKINS.size())
 		"hair":
@@ -413,6 +425,8 @@ func _refresh_maker() -> void:
 			match key:
 				"female": l.text = "Girl" if look["female"] else "Boy"
 				"style": l.text = STYLE_NAMES[int(look["style"])]
+				"eyes": l.text = EYE_STYLE_NAMES[int(look["eyes"])]
+				"outfit": l.text = OUTFIT_NAMES[int(look["outfit"])]
 				"height": l.text = HEIGHT_NAMES[int(look["height"])]
 
 # ---------------- API for main ----------------

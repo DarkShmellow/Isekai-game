@@ -305,8 +305,8 @@ func _show_title() -> void:
 	village.group.visible = false
 	showcase.group.visible = false
 	_rebuild_preview()
-	camera.position = Vector3(1.1, 1.12, 3.4)
-	camera.look_at(Vector3(1.1, 0.92, 0.0), Vector3.UP)
+	camera.position = Vector3(1.02, 1.05, 3.55)
+	camera.look_at(Vector3(1.02, 0.92, 0.0), Vector3.UP)
 
 # Character maker: the look the player picks on the title screen.
 func _player_look() -> Dictionary:
@@ -319,14 +319,18 @@ func _player_look() -> Dictionary:
 		"shirt": GameUI.SHIRTS[int(l["shirt"])],
 		"pants": GameUI.PANTS[int(l["pants"])],
 		"hair_style": GameUI.STYLES[int(l["style"])],
+		"eye_style": GameUI.EYE_STYLES[int(l["eyes"])],
+		"outfit": GameUI.OUTFITS[int(l["outfit"])],
 	}
 
 func _height_mult() -> float:
 	return GameUI.HEIGHT_SCALE[int(ui.look["height"])]
 
 func _rebuild_preview() -> void:
-	if preview != null and preview.root.get_parent() != null:
-		preview.root.get_parent().remove_child(preview.root)
+	if preview != null:
+		if preview.root.get_parent() != null:
+			preview.root.get_parent().remove_child(preview.root)
+		preview.root.queue_free()
 	var opts := _player_look()
 	opts["scale"] = _height_mult()
 	preview = Human.new(opts)
