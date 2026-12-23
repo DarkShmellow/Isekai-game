@@ -4,7 +4,7 @@ extends RefCounted
 
 const SCALE_TABLE := [[1.0, 0.36], [3.0, 0.44], [5.0, 0.54], [8.0, 0.66], [11.0, 0.76], [14.0, 0.86], [17.0, 0.95], [999.0, 1.0]]
 
-var rig: Human
+var rig
 var pos := Vector3.ZERO
 var yaw := 0.0
 var vy := 0.0
@@ -31,10 +31,10 @@ static func scale_for_age(a: float) -> float:
 			return entry[1]
 	return 1.0
 
-func _init(r: Human) -> void:
+func _init(r) -> void:
 	rig = r
 
-func set_rig(r: Human) -> void:
+func set_rig(r) -> void:
 	rig = r
 
 func stage() -> String:

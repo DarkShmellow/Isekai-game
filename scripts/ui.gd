@@ -1,7 +1,12 @@
 class_name GameUI
 extends CanvasLayer
-# All 2D interface: HUD, tester buttons, touch controls and the three screens.
+# All 2D interface: HUD, tester buttons, touch controls, login, menu, settings, maker and story cards.
 
+signal login_submitted(user, pw, create)
+signal play_pressed
+signal settings_pressed
+signal logout_pressed
+signal settings_back
 signal start_pressed
 signal look_changed
 signal rebirth_pressed
@@ -19,23 +24,29 @@ signal crawl_pressed
 signal use_pressed
 signal jump_down
 signal jump_up
+signal sens_changed(value)
+signal show_buttons_changed(on)
+signal fullscreen_changed(on)
 
-# Character maker choices
-const SKINS := [0xf7d6b8, 0xf2c9a0, 0xe0ac7e, 0xc68a5e, 0x8d5a3b]
-const HAIRS := [0x1a1a1a, 0x2b1d1a, 0x5a3a22, 0xb07a3a, 0xe8c56a, 0xc94a4a, 0x5a7ac9, 0xb85ac9, 0xe8e8f0]
-const EYES := [0x2a2a2a, 0x3a5a8a, 0x4a7a4a, 0x7a5a3a, 0x8a3a3a, 0x6a3a8a]
-const SHIRTS := [0xc94a4a, 0x4a6fa5, 0x3f7a5a, 0xd9a05a, 0xe8e8f0, 0x6a4a8a, 0x3a3a44]
-const PANTS := [0x2b3a66, 0x3a3a4a, 0x5a4636, 0x4a5a6a, 0x6a4a5a]
-const STYLES := ["short", "long", "bob", "ponytail", "twin", "bun", "spiky"]
-const STYLE_NAMES := ["Short", "Long", "Bob", "Ponytail", "Twin tails", "Bun", "Spiky"]
-const EYE_STYLES := ["round", "sharp", "soft"]
-const EYE_STYLE_NAMES := ["Big round", "Sharp", "Soft"]
-const OUTFITS := ["pants", "skirt", "shorts"]
-const OUTFIT_NAMES := ["Pants", "Skirt", "Shorts"]
+# Character maker choices (Mazat parts in Assets/mazat)
+const HAIR_NAMES := [
+	["Long layers", "Classic bob", "Twin tails", "Hime cut", "Sleek ponytail", "Double buns"],
+	["Spiked crop", "Soft shag", "Neat side part", "Ivy side part", "Tousled shag", "Spiky mullet"],
+]
+const OUTFIT_NAMES := [
+	["Festival robe", "Tee and pants", "Dress"],
+	["Black tee", "Red shirt", "Hoodie"],
+]
+const HAIR_COLOR_NAMES := ["Black", "Dark brown", "Light brown", "Blond", "Cool red", "Pink", "Light blue", "White"]
+const HAIR_COLORS := [0x1a1a1a, 0x4a3020, 0x8a5a32, 0xf0d070, 0xc03a4a, 0xf08ab8, 0x8ac8f0, 0xf4f4f8]
+const EYE_COLOR_NAMES := ["Amber", "Blue", "Green", "Brown", "Purple", "Red"]
+const EYE_COLORS := [0xd08a30, 0x3a6fd8, 0x3f8f4f, 0x6b4a2e, 0x7a4ab8, 0xb03a4a]
+const SKIN_NAMES := ["Very light", "Light", "Tan", "Deep tan", "Dark"]
+const SKIN_COLORS := [0xf8e2d2, 0xf5d2bc, 0xf9c7a9, 0xe9b79f, 0xb67058]
 const HEIGHT_NAMES := ["Small", "Normal", "Tall"]
-const HEIGHT_SCALE := [0.92, 1.0, 1.08]
+const HEIGHT_SCALE := [0.94, 1.0, 1.06]
 
-var look := {"female": false, "style": 0, "eyes": 0, "skin": 1, "hair": 1, "eye": 0, "shirt": 1, "outfit": 0, "pants": 0, "height": 1}
+var look := {"female": false, "hair": 0, "hair_color": 0, "eye_color": 1, "skin": 1, "outfit": 0, "height": 1}
 var _maker_rows: Array = []
 
 var touch_active := false
@@ -46,6 +57,7 @@ var click_note: Label
 var cry_label: Label
 var stick: Stick
 var touch_root: Control
+var top_flow: HFlowContainer
 var btn_debug: Button
 var btn_view: Button
 var btn_age: Button
@@ -58,7 +70,18 @@ var btn_sneak: Button
 var btn_crawl: Button
 var btn_jump: Button
 var btn_use: Button
-var title_screen: Control
+var login_screen: Control
+var login_user: LineEdit
+var login_pass: LineEdit
+var login_msg: Label
+var menu_screen: Control
+var menu_welcome: Label
+var settings_screen: Control
+var sens_slider: HSlider
+var sens_value: Label
+var chk_buttons: CheckButton
+var chk_fullscreen: CheckButton
+var maker_screen: Control
 var death_screen: Control
 var death_text: Label
 var btn_rebirth: Button
@@ -150,6 +173,7 @@ func _build_top_buttons() -> void:
 	flow.add_theme_constant_override("h_separation", 6)
 	flow.add_theme_constant_override("v_separation", 6)
 	root.add_child(flow)
+	top_flow = flow
 
 	btn_debug = _mk_btn("Debug", Vector2(0, 44))
 	btn_view = _mk_btn("View: 3rd", Vector2(0, 44))
@@ -233,7 +257,7 @@ func _build_touch() -> void:
 		b.toggle_mode = false
 	touch_root.visible = false
 
-func _center_card(bg: Color) -> Array:
+func _center_card(bg: Color, dim := 0.0) -> Array:
 	var screen := ColorRect.new()
 	screen.color = bg
 	screen.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -242,7 +266,7 @@ func _center_card(bg: Color) -> Array:
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	screen.add_child(cc)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _style(bg.lightened(0.06), 24, Color(1, 1, 1, 0.25)))
+	panel.add_theme_stylebox_override("panel", _style(bg.lightened(0.06) if dim == 0.0 else Color(0.06, 0.08, 0.16, 0.94), 24, Color(1, 1, 1, 0.25)))
 	cc.add_child(panel)
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 14)
@@ -274,13 +298,150 @@ func _big_btn(text: String) -> Button:
 	b.add_theme_stylebox_override("focus", _style(Color(0, 0, 0, 0), 18, Color(0, 0, 0, 0)))
 	return b
 
+func _mk_input(placeholder: String, secret: bool) -> LineEdit:
+	var e := LineEdit.new()
+	e.placeholder_text = placeholder
+	e.secret = secret
+	e.focus_mode = Control.FOCUS_ALL
+	e.custom_minimum_size = Vector2(360, 56)
+	e.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	e.add_theme_font_size_override("font_size", 24)
+	e.add_theme_color_override("font_color", Color.WHITE)
+	e.add_theme_color_override("font_placeholder_color", Color(1, 1, 1, 0.45))
+	e.add_theme_stylebox_override("normal", _style(Color(0.02, 0.03, 0.07, 0.75), 14))
+	e.add_theme_stylebox_override("focus", _style(Color(0.04, 0.06, 0.12, 0.85), 14, Color(0.6, 0.85, 1.0, 0.9)))
+	return e
+
 func _build_screens() -> void:
-	# ----- title: character maker (the 3D preview shows on the left) -----
+	_build_login()
+	_build_menu()
+	_build_settings()
+	_build_maker()
+	_build_story()
+
+# ----- login: username and password only (no email) -----
+func _build_login() -> void:
+	var d := _center_card(Color(0.03, 0.05, 0.10, 0.30), 1.0)
+	login_screen = d[0]
+	var v: VBoxContainer = d[1]
+	_screen_label(v, "Another World", 44)
+	_screen_label(v, "Log in or make an account", 20)
+	login_user = _mk_input("Username", false)
+	login_user.max_length = 16
+	v.add_child(login_user)
+	login_pass = _mk_input("Password", true)
+	login_pass.max_length = 32
+	v.add_child(login_pass)
+	login_msg = _screen_label(v, "", 18)
+	login_msg.custom_minimum_size = Vector2(420, 26)
+	login_msg.add_theme_color_override("font_color", Color(1.0, 0.82, 0.55))
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_theme_constant_override("separation", 14)
+	v.add_child(hb)
+	var b_login := _big_btn("Log in")
+	b_login.custom_minimum_size = Vector2(190, 60)
+	hb.add_child(b_login)
+	var b_new := _big_btn("Create account")
+	b_new.custom_minimum_size = Vector2(230, 60)
+	hb.add_child(b_new)
+	_screen_label(v, "Accounts are saved on this device only. No email needed.", 15)
+	b_login.pressed.connect(func(): login_submitted.emit(login_user.text.strip_edges(), login_pass.text, false))
+	b_new.pressed.connect(func(): login_submitted.emit(login_user.text.strip_edges(), login_pass.text, true))
+	login_pass.text_submitted.connect(func(): login_submitted.emit(login_user.text.strip_edges(), login_pass.text, false))
+	login_screen.visible = false
+
+# ----- main menu: Play + Settings -----
+func _build_menu() -> void:
+	var d := _center_card(Color(0.03, 0.05, 0.10, 0.30), 1.0)
+	menu_screen = d[0]
+	var v: VBoxContainer = d[1]
+	_screen_label(v, "Another World", 46)
+	menu_welcome = _screen_label(v, "", 22)
+	menu_welcome.custom_minimum_size = Vector2(360, 30)
+	var b_play := _big_btn("Play")
+	b_play.custom_minimum_size = Vector2(260, 70)
+	v.add_child(b_play)
+	var b_set := _big_btn("Settings")
+	b_set.custom_minimum_size = Vector2(260, 60)
+	b_set.add_theme_font_size_override("font_size", 24)
+	b_set.add_theme_stylebox_override("normal", _style(Color(0.10, 0.14, 0.24, 0.9), 18, Color(1, 1, 1, 0.45)))
+	v.add_child(b_set)
+	var b_out := _mk_btn("Log out", Vector2(150, 44), 18)
+	b_out.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(b_out)
+	b_play.pressed.connect(func(): play_pressed.emit())
+	b_set.pressed.connect(func(): settings_pressed.emit())
+	b_out.pressed.connect(func(): logout_pressed.emit())
+	menu_screen.visible = false
+
+# ----- settings -----
+func _build_settings() -> void:
+	var d := _center_card(Color(0.03, 0.05, 0.10, 0.30), 1.0)
+	settings_screen = d[0]
+	var v: VBoxContainer = d[1]
+	_screen_label(v, "Settings", 40)
+	var row1 := HBoxContainer.new()
+	row1.alignment = BoxContainer.ALIGNMENT_CENTER
+	row1.add_theme_constant_override("separation", 14)
+	v.add_child(row1)
+	var l1 := _text_label("Look speed", 20, 0)
+	l1.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0))
+	row1.add_child(l1)
+	sens_slider = HSlider.new()
+	sens_slider.min_value = 0.4
+	sens_slider.max_value = 2.0
+	sens_slider.step = 0.1
+	sens_slider.value = 1.0
+	sens_slider.custom_minimum_size = Vector2(230, 44)
+	sens_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row1.add_child(sens_slider)
+	sens_value = _text_label("1.0", 20, 0)
+	sens_value.custom_minimum_size = Vector2(56, 0)
+	sens_value.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0))
+	row1.add_child(sens_value)
+	sens_slider.value_changed.connect(func(val: float):
+		sens_value.text = "%.1f" % val
+		sens_changed.emit(val))
+
+	var row2 := HBoxContainer.new()
+	row2.alignment = BoxContainer.ALIGNMENT_CENTER
+	row2.add_theme_constant_override("separation", 14)
+	v.add_child(row2)
+	var l2 := _text_label("Show tester buttons", 20, 0)
+	l2.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0))
+	row2.add_child(l2)
+	chk_buttons = CheckButton.new()
+	chk_buttons.focus_mode = Control.FOCUS_NONE
+	chk_buttons.button_pressed = true
+	row2.add_child(chk_buttons)
+	chk_buttons.toggled.connect(func(on: bool): show_buttons_changed.emit(on))
+
+	var row3 := HBoxContainer.new()
+	row3.alignment = BoxContainer.ALIGNMENT_CENTER
+	row3.add_theme_constant_override("separation", 14)
+	v.add_child(row3)
+	var l3 := _text_label("Full screen", 20, 0)
+	l3.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0))
+	row3.add_child(l3)
+	chk_fullscreen = CheckButton.new()
+	chk_fullscreen.focus_mode = Control.FOCUS_NONE
+	row3.add_child(chk_fullscreen)
+	chk_fullscreen.toggled.connect(func(on: bool): fullscreen_changed.emit(on))
+
+	var b_back := _big_btn("Back")
+	b_back.custom_minimum_size = Vector2(220, 56)
+	v.add_child(b_back)
+	b_back.pressed.connect(func(): settings_back.emit())
+	settings_screen.visible = false
+
+# ----- character maker (Mazat model shows on the left) -----
+func _build_maker() -> void:
 	var ts := Control.new()
 	ts.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ts.mouse_filter = Control.MOUSE_FILTER_STOP
 	root.add_child(ts)
-	title_screen = ts
+	maker_screen = ts
 	var mc := MarginContainer.new()
 	mc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	mc.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -304,28 +465,25 @@ func _build_screens() -> void:
 	var tv := VBoxContainer.new()
 	tv.add_theme_constant_override("separation", 4)
 	panel.add_child(tv)
-	_screen_label(tv, "Another World", 34)
-	_screen_label(tv, "Make your character", 20)
+	_screen_label(tv, "Make your character", 32)
 	_maker_row(tv, "Body", "female", "text")
-	_maker_row(tv, "Hair style", "style", "text")
-	_maker_row(tv, "Hair color", "hair", "color")
-	_maker_row(tv, "Eye shape", "eyes", "text")
-	_maker_row(tv, "Eye color", "eye", "color")
+	_maker_row(tv, "Hairstyle", "hair", "text")
+	_maker_row(tv, "Hair color", "hair_color", "color")
+	_maker_row(tv, "Eye color", "eye_color", "color")
 	_maker_row(tv, "Skin", "skin", "color")
-	_maker_row(tv, "Top", "shirt", "color")
 	_maker_row(tv, "Outfit", "outfit", "text")
-	_maker_row(tv, "Bottom", "pants", "color")
 	_maker_row(tv, "Height", "height", "text")
-	var start_btn := _big_btn("Continue — Go to the city")
+	var start_btn := _big_btn("Go to the city")
 	start_btn.custom_minimum_size = Vector2(240, 56)
 	start_btn.add_theme_font_size_override("font_size", 26)
 	tv.add_child(start_btn)
 	start_btn.pressed.connect(func(): start_pressed.emit())
-	_screen_label(tv, "Next you spawn in the city. Then your new life starts.", 15)
+	_screen_label(tv, "All clothes are open for now.", 15)
 	_refresh_maker()
-	title_screen.visible = false
+	maker_screen.visible = false
 
-	# ----- death / cutscene card -----
+# ----- death / rebirth cards -----
+func _build_story() -> void:
 	var d := _center_card(Color(0.02, 0.02, 0.05, 0.78))
 	death_screen = d[0]
 	var dv: VBoxContainer = d[1]
@@ -338,7 +496,6 @@ func _build_screens() -> void:
 	btn_rebirth.visible = false
 	death_screen.visible = false
 
-	# ----- rebirth -----
 	var r := _center_card(Color(0.07, 0.09, 0.17, 0.94))
 	rebirth_screen = r[0]
 	var rv: VBoxContainer = r[1]
@@ -356,80 +513,104 @@ func _maker_row(vb: VBoxContainer, title: String, key: String, kind: String) -> 
 	var name_l := Label.new()
 	name_l.text = title
 	name_l.custom_minimum_size = Vector2(130, 0)
-	name_l.add_theme_font_size_override("font_size", 18)
+	name_l.add_theme_font_size_override("font_size", 19)
 	name_l.add_theme_color_override("font_color", Color.WHITE)
 	row.add_child(name_l)
-	var prev := _mk_btn("<", Vector2(46, 34), 19)
+	var prev := _mk_btn("<", Vector2(52, 40), 22)
 	row.add_child(prev)
 	var mid := CenterContainer.new()
-	mid.custom_minimum_size = Vector2(190, 34)
+	mid.custom_minimum_size = Vector2(190, 40)
 	row.add_child(mid)
-	var next := _mk_btn(">", Vector2(46, 34), 19)
+	var next := _mk_btn(">", Vector2(52, 40), 22)
 	row.add_child(next)
 	vb.add_child(row)
 	var entry := {"key": key, "kind": kind, "frame": null, "label": null}
 	if kind == "color":
 		var sw := ColorRect.new()
-		sw.custom_minimum_size = Vector2(60, 28)
+		sw.custom_minimum_size = Vector2(44, 28)
 		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mid.add_child(sw)
 		entry["frame"] = sw
-	else:
-		var val := Label.new()
-		val.add_theme_font_size_override("font_size", 18)
-		val.add_theme_color_override("font_color", Color.WHITE)
-		mid.add_child(val)
-		entry["label"] = val
+	var val := Label.new()
+	val.add_theme_font_size_override("font_size", 19)
+	val.add_theme_color_override("font_color", Color.WHITE)
+	mid.add_child(val)
+	entry["label"] = val
 	_maker_rows.append(entry)
 	prev.pressed.connect(func(): _step_look(key, -1))
 	next.pressed.connect(func(): _step_look(key, 1))
 
-func _step_look(key: String, d: int) -> void:
+func _count(key: String) -> int:
 	match key:
-		"female":
-			look["female"] = not look["female"]
-		"style":
-			look["style"] = posmod(int(look["style"]) + d, STYLES.size())
-		"eyes":
-			look["eyes"] = posmod(int(look["eyes"]) + d, EYE_STYLES.size())
-		"outfit":
-			look["outfit"] = posmod(int(look["outfit"]) + d, OUTFITS.size())
-		"skin":
-			look["skin"] = posmod(int(look["skin"]) + d, SKINS.size())
-		"hair":
-			look["hair"] = posmod(int(look["hair"]) + d, HAIRS.size())
-		"eye":
-			look["eye"] = posmod(int(look["eye"]) + d, EYES.size())
-		"shirt":
-			look["shirt"] = posmod(int(look["shirt"]) + d, SHIRTS.size())
-		"pants":
-			look["pants"] = posmod(int(look["pants"]) + d, PANTS.size())
-		"height":
-			look["height"] = posmod(int(look["height"]) + d, HEIGHT_NAMES.size())
+		"hair": return HAIR_NAMES[0].size()
+		"hair_color": return HAIR_COLOR_NAMES.size()
+		"eye_color": return EYE_COLOR_NAMES.size()
+		"skin": return SKIN_NAMES.size()
+		"outfit": return OUTFIT_NAMES[0].size()
+		"height": return HEIGHT_NAMES.size()
+	return 2
+
+func _step_look(key: String, d: int) -> void:
+	if key == "female":
+		look["female"] = not look["female"]
+	else:
+		look[key] = posmod(int(look[key]) + d, _count(key))
 	_refresh_maker()
 	look_changed.emit()
 
+# Put a saved look into the maker. Unknown keys keep their old value.
+func set_look(d: Dictionary) -> void:
+	for k in d.keys():
+		if not look.has(k):
+			continue
+		if k == "female":
+			look[k] = bool(d[k])
+		else:
+			look[k] = clampi(int(d[k]), 0, _count(k) - 1)
+	_refresh_maker()
+
 func _refresh_maker() -> void:
+	var fi := 0 if look["female"] else 1
 	for e in _maker_rows:
 		var key: String = e["key"]
 		if e["kind"] == "color":
 			var sw: ColorRect = e["frame"]
 			match key:
-				"skin": sw.color = W.col(SKINS[int(look["skin"])])
-				"hair": sw.color = W.col(HAIRS[int(look["hair"])])
-				"eye": sw.color = W.col(EYES[int(look["eye"])])
-				"shirt": sw.color = W.col(SHIRTS[int(look["shirt"])])
-				"pants": sw.color = W.col(PANTS[int(look["pants"])])
-		else:
-			var l: Label = e["label"]
-			match key:
-				"female": l.text = "Girl" if look["female"] else "Boy"
-				"style": l.text = STYLE_NAMES[int(look["style"])]
-				"eyes": l.text = EYE_STYLE_NAMES[int(look["eyes"])]
-				"outfit": l.text = OUTFIT_NAMES[int(look["outfit"])]
-				"height": l.text = HEIGHT_NAMES[int(look["height"])]
+				"skin": sw.color = W.col(SKIN_COLORS[int(look["skin"])])
+				"hair_color": sw.color = W.col(HAIR_COLORS[int(look["hair_color"])])
+				"eye_color": sw.color = W.col(EYE_COLORS[int(look["eye_color"])])
+		var l: Label = e["label"]
+		match key:
+			"female": l.text = "Girl" if look["female"] else "Boy"
+			"hair": l.text = HAIR_NAMES[fi][int(look["hair"])]
+			"hair_color": l.text = HAIR_COLOR_NAMES[int(look["hair_color"])]
+			"eye_color": l.text = EYE_COLOR_NAMES[int(look["eye_color"])]
+			"skin": l.text = SKIN_NAMES[int(look["skin"])]
+			"outfit": l.text = OUTFIT_NAMES[fi][int(look["outfit"])]
+			"height": l.text = HEIGHT_NAMES[int(look["height"])]
 
 # ---------------- API for main ----------------
+
+func set_login_msg(text: String) -> void:
+	login_msg.text = text
+
+func set_welcome(text: String) -> void:
+	menu_welcome.text = text
+
+func set_settings_view(d: Dictionary) -> void:
+	sens_slider.set_value_no_signal(float(d["sensitivity"]))
+	sens_value.text = "%.1f" % float(d["sensitivity"])
+	chk_buttons.set_pressed_no_signal(bool(d["show_buttons"]))
+	chk_fullscreen.set_pressed_no_signal(bool(d["fullscreen"]))
+
+func hide_all_screens() -> void:
+	login_screen.visible = false
+	menu_screen.visible = false
+	settings_screen.visible = false
+	maker_screen.visible = false
+	death_screen.visible = false
+	rebirth_screen.visible = false
+	btn_rebirth.visible = false
 
 func set_touch_visible(v: bool) -> void:
 	touch_root.visible = v and touch_active

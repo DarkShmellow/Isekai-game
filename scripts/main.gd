@@ -1,12 +1,12 @@
 extends Node3D
 # Another World - main game flow. Builds the world in code and runs the state machine.
 
-enum S { TITLE, CITY, CUTSCENE, REBIRTH, VILLAGE }
+enum S { LOGIN, MENU, SETTINGS, MAKER, CITY, CUTSCENE, REBIRTH, VILLAGE }
 
 const DAY_LENGTH := 300.0  # seconds for one full day at normal speed
 const YEAR_SECONDS := 25.0
 
-var state: int = S.TITLE
+var state: int = S.LOGIN
 var camera: Camera3D
 var shape_root: Node3D
 var sun: DirectionalLight3D
@@ -22,7 +22,9 @@ var father: Npc.Person
 var mother: Npc.Person
 var player: Player
 var ui: GameUI
-var preview: Human
+var preview: MazatCharacter
+var user := ""
+var settings := {"sensitivity": 1.0, "show_buttons": true, "fullscreen": false}
 
 # game state
 var day := 1
@@ -115,6 +117,14 @@ func _ready() -> void:
 	# ----- interface -----
 	ui = GameUI.new()
 	add_child(ui)
+	ui.login_submitted.connect(_on_login)
+	ui.play_pressed.connect(_show_maker)
+	ui.settings_pressed.connect(_show_settings)
+	ui.logout_pressed.connect(_on_logout)
+	ui.settings_back.connect(_show_menu)
+	ui.sens_changed.connect(_on_sens_changed)
+	ui.show_buttons_changed.connect(_on_show_buttons)
+	ui.fullscreen_changed.connect(_on_fullscreen)
 	ui.start_pressed.connect(_start_city)
 	ui.look_changed.connect(_on_look_changed)
 	ui.rebirth_pressed.connect(_on_rebirth)
@@ -133,7 +143,10 @@ func _ready() -> void:
 	ui.jump_down.connect(func(): _touch_jump = true)
 	ui.jump_up.connect(func(): _touch_jump = false)
 
-	_show_title()
+	settings = Profile.load_settings()
+	ui.set_settings_view(settings)
+	_apply_settings()
+	_show_login()
 
 func _build_debug_view() -> void:
 	_debug_root = Node3D.new()
@@ -221,8 +234,9 @@ func _keys() -> Dictionary:
 func _look(dx: float, dy: float, k: float) -> void:
 	if state != S.CITY and state != S.VILLAGE:
 		return
-	player.cam_yaw -= dx * k
-	player.cam_pitch += dy * k * 0.85
+	var k2 := k * float(settings["sensitivity"])
+	player.cam_yaw -= dx * k2
+	player.cam_pitch += dy * k2 * 0.85
 	var in_room: bool = state == S.VILLAGE and house.is_inside(player.pos)
 	var max_p := 1.05 if in_room else 1.15
 	var min_p := 0.35 if in_room else -0.4
@@ -291,51 +305,131 @@ func _rewind_year() -> void:
 # ---------------- screens ----------------
 
 func _hide_screens() -> void:
-	ui.title_screen.visible = false
-	ui.death_screen.visible = false
-	ui.rebirth_screen.visible = false
-	ui.btn_rebirth.visible = false
+	ui.hide_all_screens()
 
-func _show_title() -> void:
-	state = S.TITLE
-	ui.title_screen.visible = true
-	ui.death_screen.visible = false
-	ui.rebirth_screen.visible = false
+func _hide_hud() -> void:
+	ui.hud_info.visible = false
+	ui.hint_label.visible = false
+	ui.click_note.visible = false
+	ui.cry_label.visible = false
+
+# City street behind the login, menu and settings cards.
+func _show_backdrop_city() -> void:
+	city.group.visible = true
+	village.group.visible = false
+	showcase.group.visible = false
+	camera.position = Vector3(-24.5, 3.2, -7.4)
+	camera.look_at(Vector3(-2.0, 1.5, 0.5), Vector3.UP)
+
+func _free_preview() -> void:
+	if preview != null:
+		if preview.get_parent() != null:
+			preview.get_parent().remove_child(preview)
+		preview.queue_free()
+		preview = null
+
+# ---------------- login, menu and settings ----------------
+
+func _show_login() -> void:
+	state = S.LOGIN
+	ui.hide_all_screens()
+	_hide_hud()
+	_free_preview()
+	ui.login_screen.visible = true
+	ui.login_user.text = ""
+	ui.login_pass.text = ""
+	ui.set_login_msg("")
+	_show_backdrop_city()
+
+func _on_login(user_name: String, pw: String, create: bool) -> void:
+	var err := ""
+	if create:
+		err = Profile.create_account(user_name, pw)
+	else:
+		err = Profile.login(user_name, pw)
+	if err != "":
+		ui.set_login_msg(err)
+		return
+	user = user_name
+	ui.set_login_msg("")
+	ui.login_pass.text = ""
+	_show_menu()
+
+func _on_logout() -> void:
+	user = ""
+	_show_login()
+
+func _show_menu() -> void:
+	state = S.MENU
+	ui.hide_all_screens()
+	_hide_hud()
+	_free_preview()
+	ui.set_welcome("Hello, %s!" % user)
+	ui.menu_screen.visible = true
+	_show_backdrop_city()
+
+func _show_settings() -> void:
+	state = S.SETTINGS
+	ui.hide_all_screens()
+	ui.set_settings_view(settings)
+	ui.settings_screen.visible = true
+	_show_backdrop_city()
+
+func _apply_settings() -> void:
+	if not OS.has_feature("mobile") and not OS.has_feature("web"):
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if bool(settings["fullscreen"]) else DisplayServer.WINDOW_MODE_WINDOWED)
+
+func _on_sens_changed(v: float) -> void:
+	settings["sensitivity"] = v
+	Profile.save_settings(settings)
+
+func _on_show_buttons(on: bool) -> void:
+	settings["show_buttons"] = on
+	_apply_settings()
+	Profile.save_settings(settings)
+
+func _on_fullscreen(on: bool) -> void:
+	settings["fullscreen"] = on
+	_apply_settings()
+	Profile.save_settings(settings)
+
+# Character maker: the player picks the look before the city.
+func _show_maker() -> void:
+	state = S.MAKER
+	ui.hide_all_screens()
+	_hide_hud()
 	city.group.visible = false
 	village.group.visible = false
 	showcase.group.visible = false
+	var saved: Dictionary = Profile.load_look(user)
+	if not saved.is_empty():
+		ui.set_look(saved)
+	ui.maker_screen.visible = true
 	_rebuild_preview()
-	camera.position = Vector3(1.02, 1.05, 3.55)
-	camera.look_at(Vector3(1.02, 0.92, 0.0), Vector3.UP)
+	camera.position = Vector3(1.07, 1.0, 2.6)
+	camera.look_at(Vector3(1.07, 0.9, 0.0), Vector3.UP)
 
-# Character maker: the look the player picks on the title screen.
 func _player_look() -> Dictionary:
 	var l: Dictionary = ui.look
 	return {
-		"female": l["female"],
-		"skin": GameUI.SKINS[int(l["skin"])],
-		"hair": GameUI.HAIRS[int(l["hair"])],
-		"eye": GameUI.EYES[int(l["eye"])],
-		"shirt": GameUI.SHIRTS[int(l["shirt"])],
-		"pants": GameUI.PANTS[int(l["pants"])],
-		"hair_style": GameUI.STYLES[int(l["style"])],
-		"eye_style": GameUI.EYE_STYLES[int(l["eyes"])],
-		"outfit": GameUI.OUTFITS[int(l["outfit"])],
+		"female": bool(l["female"]),
+		"hair": int(l["hair"]),
+		"hair_color": int(l["hair_color"]),
+		"eye_color": int(l["eye_color"]),
+		"skin": int(l["skin"]),
+		"outfit": int(l["outfit"]),
 	}
 
 func _height_mult() -> float:
 	return GameUI.HEIGHT_SCALE[int(ui.look["height"])]
 
 func _rebuild_preview() -> void:
-	if preview != null:
-		if preview.root.get_parent() != null:
-			preview.root.get_parent().remove_child(preview.root)
-		preview.root.queue_free()
+	_free_preview()
 	var opts := _player_look()
 	opts["scale"] = _height_mult()
-	preview = Human.new(opts)
-	add_child(preview.root)
-	preview.root.position = Vector3.ZERO
+	preview = MazatCharacter.new(opts)
+	add_child(preview)
+	preview.position = Vector3.ZERO
 
 func _on_look_changed() -> void:
 	_rebuild_preview()
@@ -343,6 +437,8 @@ func _on_look_changed() -> void:
 func _start_city() -> void:
 	state = S.CITY
 	_hide_screens()
+	_hide_hud()
+	_hide_preview_for_game()
 	_swap_player_rig(_player_look())
 	player.height_mult = _height_mult()
 	player_female = ui.look["female"]
@@ -381,13 +477,17 @@ func _start_cutscene() -> void:
 	ui.death_text.text = ""
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
+func _hide_preview_for_game() -> void:
+	_free_preview()
+	Profile.save_look(user, ui.look.duplicate())
+
 func _swap_player_rig(opts: Dictionary) -> void:
 	var old_root: Node = player.rig.root
 	if old_root.get_parent() != null:
 		old_root.get_parent().remove_child(old_root)
 	old_root.queue_free()
-	var rig := Human.new(opts)
-	add_child(rig.root)
+	var rig := MazatCharacter.new(opts)
+	add_child(rig)
 	player.set_rig(rig)
 
 func _on_rebirth() -> void:
@@ -408,8 +508,8 @@ func _enter_village() -> void:
 	village.group.visible = true
 	showcase.group.visible = true
 
-	var rig := Human.new(_player_look())
-	add_child(rig.root)
+	var rig := MazatCharacter.new(_player_look())
+	add_child(rig)
 	player.set_rig(rig)
 	player.height_mult = _height_mult()
 
@@ -650,15 +750,16 @@ func _process(delta: float) -> void:
 			_update_village(dt)
 		S.REBIRTH:
 			player.update_camera(camera)
-		S.TITLE:
+		S.MAKER:
 			if preview != null:
-				preview.root.rotation.y = game_time * 0.6
+				preview.rotation.y = game_time * 0.6
 				preview.mode = "idle"
 				preview.animate(dt, 0.0)
 		_:
 			pass
 
 	ui.set_touch_visible(state == S.CITY or state == S.VILLAGE)
+	ui.top_flow.visible = bool(settings["show_buttons"]) and state >= S.CITY
 	_update_lighting()
 	_update_hud()
 	_update_cry_text(dt)
@@ -747,7 +848,7 @@ func _update_village(dt: float) -> void:
 	ui.btn_cry.visible = player.age < 4.5 and not player.held
 
 func _update_lighting() -> void:
-	if state == S.CITY or state == S.CUTSCENE or state == S.TITLE:
+	if state == S.CITY or state == S.CUTSCENE or state == S.LOGIN or state == S.MENU or state == S.SETTINGS or state == S.MAKER:
 		env.ambient_light_energy = 0.6
 		sun.light_energy = 1.5
 		env.background_color = W.col(0x8fc7ef)

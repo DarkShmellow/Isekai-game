@@ -17,6 +17,9 @@ Renderer: Mobile. Main scene: `main.tscn`. Everything is built in code (`scripts
 
 ## What is in it
 
+- Login page: username and password only, no email. Accounts are saved on this device only (in `user://another_world.cfg`).
+- Main menu with **Play** and **Settings** (look speed, tester buttons on/off, full screen) and **Log out**.
+- Character maker with Mazat parts: Body (Girl / Boy), Hairstyle (6 per body), Hair color (8), Eye color (6), Skin (5), Outfit (3 per body), Height. All clothes are open for now. The look is saved to the account.
 - City opening: Sakura City street, school, truck cutscene.
 - Rebirth screen: random family in Elden Village.
 - Village: 16 simple houses and the player's own detailed house with a real interior.
@@ -33,6 +36,9 @@ Renderer: Mobile. Main scene: `main.tscn`. Everything is built in code (`scripts
 - `scripts/village.gd` — ground, simple houses, work places, path graph.
 - `scripts/house.gd` — the player's house: walls, door, roof, windows, furniture, grass.
 - `scripts/human.gd` — villager rig. `scripts/hero.gd` — detailed male character.
+- `scripts/mazat_char.gd` — the player character, built from the Mazat part files in `Assets/mazat/` (face + skin, hair, outfit) with a simple walk cycle.
+- `scripts/profile.gd` — local accounts, saved looks and settings (`user://another_world.cfg`).
+- `Assets/mazat/` — character parts made with Mazat (https://github.com/maravillalabs/mazat, MIT License, Copyright Maravilla Labs LLC): `face_*.glb`, `hair_*.glb`, `outfit_*.glb`, `hair_color_*.png`, `eye_color_*.png`.
 - `scripts/npc.gd` — villagers and their daily life.
 - `scripts/player.gd` — player movement, growth stages, camera.
 - `scripts/ui.gd`, `scripts/stick.gd` — interface and touch stick.
