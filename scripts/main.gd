@@ -22,6 +22,7 @@ var father: Npc.Person
 var mother: Npc.Person
 var player: Player
 var ui: GameUI
+var preview: Human
 
 # game state
 var day := 1
@@ -115,7 +116,7 @@ func _ready() -> void:
 	ui = GameUI.new()
 	add_child(ui)
 	ui.start_pressed.connect(_start_city)
-	ui.vroid_pressed.connect(_open_vroid)
+	ui.look_changed.connect(_on_look_changed)
 	ui.rebirth_pressed.connect(_on_rebirth)
 	ui.wake_pressed.connect(_enter_village)
 	ui.debug_pressed.connect(_toggle_debug)
@@ -300,17 +301,47 @@ func _show_title() -> void:
 	ui.title_screen.visible = true
 	ui.death_screen.visible = false
 	ui.rebirth_screen.visible = false
-	city.group.visible = true
+	city.group.visible = false
 	village.group.visible = false
 	showcase.group.visible = false
-	player.update_camera(camera)
+	_rebuild_preview()
+	camera.position = Vector3(1.1, 1.12, 3.4)
+	camera.look_at(Vector3(1.1, 0.92, 0.0), Vector3.UP)
 
-func _open_vroid() -> void:
-	OS.shell_open("https://vroid.com/en/studio")
+# Character maker: the look the player picks on the title screen.
+func _player_look() -> Dictionary:
+	var l: Dictionary = ui.look
+	return {
+		"female": l["female"],
+		"skin": GameUI.SKINS[int(l["skin"])],
+		"hair": GameUI.HAIRS[int(l["hair"])],
+		"eye": GameUI.EYES[int(l["eye"])],
+		"shirt": GameUI.SHIRTS[int(l["shirt"])],
+		"pants": GameUI.PANTS[int(l["pants"])],
+		"hair_style": GameUI.STYLES[int(l["style"])],
+	}
+
+func _height_mult() -> float:
+	return GameUI.HEIGHT_SCALE[int(ui.look["height"])]
+
+func _rebuild_preview() -> void:
+	if preview != null and preview.root.get_parent() != null:
+		preview.root.get_parent().remove_child(preview.root)
+	var opts := _player_look()
+	opts["scale"] = _height_mult()
+	preview = Human.new(opts)
+	add_child(preview.root)
+	preview.root.position = Vector3.ZERO
+
+func _on_look_changed() -> void:
+	_rebuild_preview()
 
 func _start_city() -> void:
 	state = S.CITY
 	_hide_screens()
+	_swap_player_rig(_player_look())
+	player.height_mult = _height_mult()
+	player_female = ui.look["female"]
 	ui.hud_info.visible = true
 	ui.hint_label.visible = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -346,11 +377,20 @@ func _start_cutscene() -> void:
 	ui.death_text.text = ""
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
+func _swap_player_rig(opts: Dictionary) -> void:
+	var old_root: Node = player.rig.root
+	if old_root.get_parent() != null:
+		old_root.get_parent().remove_child(old_root)
+	old_root.queue_free()
+	var rig := Human.new(opts)
+	add_child(rig.root)
+	player.set_rig(rig)
+
 func _on_rebirth() -> void:
 	ui.death_screen.visible = false
 	ui.rebirth_screen.visible = true
 	state = S.REBIRTH
-	player_female = rng.randf() < 0.5
+	player_female = ui.look["female"]
 	var farm: bool = father.job == "farmer"
 	var kind := "girl" if player_female else "boy"
 	var fam := "farmer's" if farm else "villager's"
@@ -364,17 +404,10 @@ func _enter_village() -> void:
 	village.group.visible = true
 	showcase.group.visible = true
 
-	var old_root: Node = player.rig.root
-	if old_root.get_parent() != null:
-		old_root.get_parent().remove_child(old_root)
-	var rig := Human.new({
-		"hair": 0x2b1d1a,
-		"shirt": 0xc97a8a if player_female else 0xb7a27a,
-		"pants": 0x6a4a5a if player_female else 0x5a4636,
-		"female": player_female,
-	})
+	var rig := Human.new(_player_look())
 	add_child(rig.root)
 	player.set_rig(rig)
+	player.height_mult = _height_mult()
 
 	player.village = true
 	player.age = 0.0
@@ -392,7 +425,7 @@ func _enter_village() -> void:
 	age_mult = 1
 	freeze = false
 	debug_on = false
-	player_female = player_female
+	player_female = ui.look["female"]
 	ui.set_debug_on(false)
 	ui.set_age_on(false)
 	ui.set_fly_on(false)
@@ -613,6 +646,11 @@ func _process(delta: float) -> void:
 			_update_village(dt)
 		S.REBIRTH:
 			player.update_camera(camera)
+		S.TITLE:
+			if preview != null:
+				preview.root.rotation.y = game_time * 0.6
+				preview.mode = "idle"
+				preview.animate(dt, 0.0)
 		_:
 			pass
 

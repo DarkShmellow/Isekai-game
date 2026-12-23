@@ -22,6 +22,7 @@ var sneak := false
 var crawl := false
 var control_enabled := true
 var city_scale := 0.95
+var height_mult := 1.0
 var _prev_space := false
 
 static func scale_for_age(a: float) -> float:
@@ -50,7 +51,7 @@ func stage() -> String:
 	return "adult"
 
 func scale() -> float:
-	return scale_for_age(age) if village else city_scale
+	return (scale_for_age(age) if village else city_scale) * height_mult
 
 # True when the player is on hands and knees: the baby stage or the Crawl toggle.
 func crawling() -> bool:

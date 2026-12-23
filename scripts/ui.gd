@@ -3,7 +3,7 @@ extends CanvasLayer
 # All 2D interface: HUD, tester buttons, touch controls and the three screens.
 
 signal start_pressed
-signal vroid_pressed
+signal look_changed
 signal rebirth_pressed
 signal wake_pressed
 signal debug_pressed
@@ -19,6 +19,20 @@ signal crawl_pressed
 signal use_pressed
 signal jump_down
 signal jump_up
+
+# Character maker choices
+const SKINS := [0xf7d6b8, 0xf2c9a0, 0xe0ac7e, 0xc68a5e, 0x8d5a3b]
+const HAIRS := [0x1a1a1a, 0x2b1d1a, 0x5a3a22, 0xb07a3a, 0xe8c56a, 0xc94a4a, 0x5a7ac9, 0xb85ac9, 0xe8e8f0]
+const EYES := [0x2a2a2a, 0x3a5a8a, 0x4a7a4a, 0x7a5a3a, 0x8a3a3a, 0x6a3a8a]
+const SHIRTS := [0xc94a4a, 0x4a6fa5, 0x3f7a5a, 0xd9a05a, 0xe8e8f0, 0x6a4a8a, 0x3a3a44]
+const PANTS := [0x2b3a66, 0x3a3a4a, 0x5a4636, 0x4a5a6a, 0x6a4a5a]
+const STYLES := ["short", "long", "ponytail", "bun", "spiky"]
+const STYLE_NAMES := ["Short", "Long", "Ponytail", "Bun", "Spiky"]
+const HEIGHT_NAMES := ["Small", "Normal", "Tall"]
+const HEIGHT_SCALE := [0.92, 1.0, 1.08]
+
+var look := {"female": false, "style": 0, "skin": 1, "hair": 1, "eye": 0, "shirt": 1, "pants": 0, "height": 1}
+var _maker_rows: Array = []
 
 var touch_active := false
 var root: Control
@@ -41,7 +55,6 @@ var btn_crawl: Button
 var btn_jump: Button
 var btn_use: Button
 var title_screen: Control
-var btn_vroid: Button
 var death_screen: Control
 var death_text: Label
 var btn_rebirth: Button
@@ -258,19 +271,50 @@ func _big_btn(text: String) -> Button:
 	return b
 
 func _build_screens() -> void:
-	# ----- title -----
-	var t := _center_card(Color(0.05, 0.07, 0.15, 0.92))
-	title_screen = t[0]
-	var tv: VBoxContainer = t[1]
-	_screen_label(tv, "Another World", 52)
-	_screen_label(tv, "Step 1 — Make your character in VRoid Studio", 26)
-	_screen_label(tv, "VRoid Studio is a free app for making anime characters.\nMake your character there. Then come back and press Continue.\nNext you spawn in the city. Then your new life starts.", 20)
-	btn_vroid = _big_btn("Open VRoid Studio")
-	tv.add_child(btn_vroid)
-	btn_vroid.pressed.connect(func(): vroid_pressed.emit())
+	# ----- title: character maker (the 3D preview shows on the left) -----
+	var ts := Control.new()
+	ts.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ts.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(ts)
+	title_screen = ts
+	var mc := MarginContainer.new()
+	mc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	mc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mc.add_theme_constant_override("margin_left", 20)
+	mc.add_theme_constant_override("margin_right", 20)
+	mc.add_theme_constant_override("margin_top", 16)
+	mc.add_theme_constant_override("margin_bottom", 16)
+	ts.add_child(mc)
+	var hb := HBoxContainer.new()
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mc.add_child(hb)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(spacer)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _style(Color(0.06, 0.08, 0.16, 0.86), 24, Color(1, 1, 1, 0.3)))
+	panel.custom_minimum_size = Vector2(540, 0)
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(panel)
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 6)
+	panel.add_child(tv)
+	_screen_label(tv, "Another World", 38)
+	_screen_label(tv, "Make your character", 22)
+	_maker_row(tv, "Body", "female", "text")
+	_maker_row(tv, "Hair style", "style", "text")
+	_maker_row(tv, "Hair color", "hair", "color")
+	_maker_row(tv, "Eye color", "eye", "color")
+	_maker_row(tv, "Skin", "skin", "color")
+	_maker_row(tv, "Shirt", "shirt", "color")
+	_maker_row(tv, "Pants", "pants", "color")
+	_maker_row(tv, "Height", "height", "text")
 	var start_btn := _big_btn("Continue — Go to the city")
 	tv.add_child(start_btn)
 	start_btn.pressed.connect(func(): start_pressed.emit())
+	_screen_label(tv, "Next you spawn in the city. Then your new life starts.", 16)
+	_refresh_maker()
 	title_screen.visible = false
 
 	# ----- death / cutscene card -----
@@ -297,6 +341,79 @@ func _build_screens() -> void:
 	rv.add_child(btn_wake)
 	btn_wake.pressed.connect(func(): wake_pressed.emit())
 	rebirth_screen.visible = false
+
+func _maker_row(vb: VBoxContainer, title: String, key: String, kind: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var name_l := Label.new()
+	name_l.text = title
+	name_l.custom_minimum_size = Vector2(130, 0)
+	name_l.add_theme_font_size_override("font_size", 19)
+	name_l.add_theme_color_override("font_color", Color.WHITE)
+	row.add_child(name_l)
+	var prev := _mk_btn("<", Vector2(46, 38), 20)
+	row.add_child(prev)
+	var mid := CenterContainer.new()
+	mid.custom_minimum_size = Vector2(190, 38)
+	row.add_child(mid)
+	var next := _mk_btn(">", Vector2(46, 38), 20)
+	row.add_child(next)
+	vb.add_child(row)
+	var entry := {"key": key, "kind": kind, "frame": null, "label": null}
+	if kind == "color":
+		var sw := ColorRect.new()
+		sw.custom_minimum_size = Vector2(60, 28)
+		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mid.add_child(sw)
+		entry["frame"] = sw
+	else:
+		var val := Label.new()
+		val.add_theme_font_size_override("font_size", 19)
+		val.add_theme_color_override("font_color", Color.WHITE)
+		mid.add_child(val)
+		entry["label"] = val
+	_maker_rows.append(entry)
+	prev.pressed.connect(func(): _step_look(key, -1))
+	next.pressed.connect(func(): _step_look(key, 1))
+
+func _step_look(key: String, d: int) -> void:
+	match key:
+		"female":
+			look["female"] = not look["female"]
+		"style":
+			look["style"] = posmod(int(look["style"]) + d, STYLES.size())
+		"skin":
+			look["skin"] = posmod(int(look["skin"]) + d, SKINS.size())
+		"hair":
+			look["hair"] = posmod(int(look["hair"]) + d, HAIRS.size())
+		"eye":
+			look["eye"] = posmod(int(look["eye"]) + d, EYES.size())
+		"shirt":
+			look["shirt"] = posmod(int(look["shirt"]) + d, SHIRTS.size())
+		"pants":
+			look["pants"] = posmod(int(look["pants"]) + d, PANTS.size())
+		"height":
+			look["height"] = posmod(int(look["height"]) + d, HEIGHT_NAMES.size())
+	_refresh_maker()
+	look_changed.emit()
+
+func _refresh_maker() -> void:
+	for e in _maker_rows:
+		var key: String = e["key"]
+		if e["kind"] == "color":
+			var sw: ColorRect = e["frame"]
+			match key:
+				"skin": sw.color = W.col(SKINS[int(look["skin"])])
+				"hair": sw.color = W.col(HAIRS[int(look["hair"])])
+				"eye": sw.color = W.col(EYES[int(look["eye"])])
+				"shirt": sw.color = W.col(SHIRTS[int(look["shirt"])])
+				"pants": sw.color = W.col(PANTS[int(look["pants"])])
+		else:
+			var l: Label = e["label"]
+			match key:
+				"female": l.text = "Girl" if look["female"] else "Boy"
+				"style": l.text = STYLE_NAMES[int(look["style"])]
+				"height": l.text = HEIGHT_NAMES[int(look["height"])]
 
 # ---------------- API for main ----------------
 

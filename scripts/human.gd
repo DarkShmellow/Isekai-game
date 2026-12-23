@@ -16,6 +16,7 @@ var base_hips_y := 0.9
 func _init(o: Dictionary = {}) -> void:
 	var skin: int = o.get("skin", 0xf2c9a0)
 	var hair: int = o.get("hair", 0x2b1d1a)
+	var eye: int = o.get("eye", 0x1a1a1a)
 	var shirt: int = o.get("shirt", 0x4a6fa5)
 	var pants: int = o.get("pants", 0x3a3a4a)
 	var female: bool = o.get("female", false)
@@ -47,17 +48,31 @@ func _init(o: Dictionary = {}) -> void:
 	hm.scale = Vector3(0.95, 1.05, 0.95)
 	head.add_child(hm)
 	for sx in [-0.06, 0.06]:
-		head.add_child(W.box(0.035, 0.05, 0.02, 0x1a1a1a, sx, 0.23, 0.16))
+		head.add_child(W.box(0.035, 0.05, 0.02, eye, sx, 0.23, 0.16))
 	var hc := W.sphere(0.185, hair, 0, 0.23, -0.01)
 	hc.scale = Vector3(1, 1, 1)
 	head.add_child(hc)
 	# flatten the hair cap so the face stays clear
 	hc.position.y = 0.25
 	hc.scale = Vector3(1.0, 0.8, 1.0)
-	if hs == "long":
-		head.add_child(W.box(0.36, 0.42, 0.1, hair, 0, 0.02, -0.13))
-		head.add_child(W.box(0.08, 0.34, 0.14, hair, -0.16, 0.06, 0))
-		head.add_child(W.box(0.08, 0.34, 0.14, hair, 0.16, 0.06, 0))
+	match hs:
+		"long":
+			head.add_child(W.box(0.36, 0.42, 0.1, hair, 0, 0.02, -0.13))
+			head.add_child(W.box(0.08, 0.34, 0.14, hair, -0.16, 0.06, 0))
+			head.add_child(W.box(0.08, 0.34, 0.14, hair, 0.16, 0.06, 0))
+		"ponytail":
+			head.add_child(W.box(0.12, 0.46, 0.1, hair, 0, 0.02, -0.21))
+			head.add_child(W.box(0.18, 0.08, 0.12, hair, 0, 0.24, -0.18))
+		"bun":
+			head.add_child(W.sphere(0.11, hair, 0, 0.43, -0.05))
+		"spiky":
+			for sx in [-0.09, 0.09]:
+				var sp := W.box(0.09, 0.2, 0.09, hair, sx, 0.42, 0)
+				sp.rotation.z = -0.5 * signf(sx)
+				head.add_child(sp)
+			var sp0 := W.box(0.1, 0.22, 0.1, hair, 0, 0.44, 0.02)
+			sp0.rotation.x = -0.25
+			head.add_child(sp0)
 
 	var arm_w := 0.11 if female else 0.13
 	arm_l.position = Vector3(-(tw / 2.0 + 0.05), 0.58, 0)
