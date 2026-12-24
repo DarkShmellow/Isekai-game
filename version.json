@@ -1,9 +1,9 @@
 {
-  "version": 5,
+  "version": 6,
   "date": "2026-12-24",
-  "commit": "7e431805e0e2aad1b5978a01cb587c0c8b14a630",
-  "note": "Animation fixes: crawling now moves its limbs, and step rate follows walking speed so the feet do not slide (walk, run, sneak, carry, crawl). Village fixes: real colliders for farm fences, hay bales, crates, tree trunks and booth posts; booth counter and forge heights match what you see. Filmic tonemapping so bright walls and skin do not clip to white.",
-  "pck": "updates/v5.pck",
-  "pck_sha256": "c994c9d1ce2c70db961fd85ad3f395ce407ce9bf62dac38b0d18da92351dd6b0",
-  "pck_size": 189052
+  "commit": "b2057ef8d9bc53b5e3d871db44196fb684b23200",
+  "note": "Arm pose fix: the hands now hang close to the body instead of sticking out. Walk swings the arms forward and back, run bends the elbows and pumps the arms, and carry and crawl reach forward as before.",
+  "pck": "updates/v6.pck",
+  "pck_sha256": "307fea2a779202225e194b0335938c63a8d700f2374f53a307d74a351b5cbb0e",
+  "pck_size": 189404
 }
