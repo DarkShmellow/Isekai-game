@@ -1,9 +1,9 @@
 {
-  "version": 2,
+  "version": 3,
   "date": "2026-12-24",
-  "commit": "a86ab1649e835ff15259c9fc50920d52926a9890",
-  "note": "Adds the in-game updater. New install: AnotherWorld-v2.apk. Next updates come as small patch files.",
-  "pck": "",
-  "pck_sha256": "",
-  "pck_size": 0
+  "commit": "dbe8ebf61d963e87b48a168402d2015dfaf39158",
+  "note": "Maker duplicate fixed. Real box and terrain heights, no invisible walls, can stand on things. 3rd person camera stays inside buildings, zoom with buttons or wheel. Settings button in game.",
+  "pck": "updates/v3.pck",
+  "pck_sha256": "5b8ef0f455066e1563674bb007b86488a82fc09e496c698569027ff62fa2da7c",
+  "pck_size": 174140
 }
