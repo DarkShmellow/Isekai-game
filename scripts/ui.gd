@@ -24,6 +24,9 @@ signal crawl_pressed
 signal use_pressed
 signal jump_down
 signal jump_up
+signal game_settings_pressed
+signal zoom_in_pressed
+signal zoom_out_pressed
 signal sens_changed(value)
 signal show_buttons_changed(on)
 signal fullscreen_changed(on)
@@ -58,6 +61,9 @@ var cry_label: Label
 var stick: Stick
 var touch_root: Control
 var top_flow: HFlowContainer
+var btn_game_settings: Button
+var btn_zoom_in: Button
+var btn_zoom_out: Button
 var btn_debug: Button
 var btn_view: Button
 var btn_age: Button
@@ -164,8 +170,8 @@ func _build_hud() -> void:
 func _build_top_buttons() -> void:
 	var flow := HFlowContainer.new()
 	flow.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	flow.offset_left = -800
-	flow.offset_right = -56
+	flow.offset_left = -940
+	flow.offset_right = -196
 	flow.offset_top = 30
 	flow.offset_bottom = 150
 	flow.alignment = FlowContainer.ALIGNMENT_END
@@ -174,6 +180,17 @@ func _build_top_buttons() -> void:
 	flow.add_theme_constant_override("v_separation", 6)
 	root.add_child(flow)
 	top_flow = flow
+
+	# Settings button shown while playing in the city or the village
+	btn_game_settings = _mk_btn("Settings", Vector2(130, 44))
+	btn_game_settings.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	btn_game_settings.offset_left = -188
+	btn_game_settings.offset_top = 30
+	btn_game_settings.offset_right = -56
+	btn_game_settings.offset_bottom = 74
+	btn_game_settings.visible = false
+	btn_game_settings.pressed.connect(func(): game_settings_pressed.emit())
+	root.add_child(btn_game_settings)
 
 	btn_debug = _mk_btn("Debug", Vector2(0, 44))
 	btn_view = _mk_btn("View: 3rd", Vector2(0, 44))
@@ -247,6 +264,24 @@ func _build_touch() -> void:
 	btn_crawl.offset_right = -64
 	btn_crawl.offset_bottom = -232
 	touch_root.add_child(btn_crawl)
+
+	# camera zoom buttons (third person), above the move stick
+	btn_zoom_out = _mk_btn("Zoom -", Vector2(120, 76), 20)
+	btn_zoom_out.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	btn_zoom_out.offset_left = 36
+	btn_zoom_out.offset_top = -420
+	btn_zoom_out.offset_right = 156
+	btn_zoom_out.offset_bottom = -344
+	touch_root.add_child(btn_zoom_out)
+	btn_zoom_in = _mk_btn("Zoom +", Vector2(120, 76), 20)
+	btn_zoom_in.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	btn_zoom_in.offset_left = 164
+	btn_zoom_in.offset_top = -420
+	btn_zoom_in.offset_right = 284
+	btn_zoom_in.offset_bottom = -344
+	touch_root.add_child(btn_zoom_in)
+	btn_zoom_out.pressed.connect(func(): zoom_out_pressed.emit())
+	btn_zoom_in.pressed.connect(func(): zoom_in_pressed.emit())
 
 	btn_use.button_down.connect(func(): use_pressed.emit())
 	btn_jump.button_down.connect(func(): jump_down.emit())
@@ -636,3 +671,6 @@ func set_freeze_on(on: bool) -> void:
 
 func set_view_text(tp: bool) -> void:
 	btn_view.text = "View: 1st" if tp else "View: 3rd"
+
+func set_game_settings_visible(v: bool) -> void:
+	btn_game_settings.visible = v

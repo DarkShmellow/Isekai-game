@@ -3,7 +3,7 @@ extends RefCounted
 # The city opening: street, school, buildings, truck.
 
 var group := Node3D.new()
-var boxes: Array = []  # Rect2(minX, minZ, sizeX, sizeZ)
+var boxes: Array = []  # [Rect2(minX, minZ, sizeX, sizeZ), bottom, top]
 var truck := Node3D.new()
 var truck_x := 0.0
 
@@ -46,9 +46,9 @@ func _build() -> void:
 		for r in range(2):
 			for c in range(3):
 				g.add_child(W.box(1.1, 1.2, 0.1, 0x7fb6d9, sx + 1.4 + c * (w - 2.8) / 2.2, 2.0 + r * 2.1, -8.46))
+		boxes.append([Rect2(sx, -15.5, w, 7.0), 0.0, h])
 		sx += w + 1.0
 		i += 1
-	boxes.append(Rect2(-60, -17, 57, 8.6))
 
 	# north buildings (left of school)
 	var nx := -52.0
@@ -59,9 +59,9 @@ func _build() -> void:
 		g.add_child(W.box(w2, h2, 8, palette[(i + 2) % palette.size()], nx + w2 / 2.0, h2 / 2.0, 14))
 		for c in range(3):
 			g.add_child(W.box(1.1, 1.2, 0.1, 0x7fb6d9, nx + 1.5 + c * (w2 - 3.0) / 2.2, 2.2, 9.96))
+		boxes.append([Rect2(nx, 10.0, w2, 8.0), 0.0, h2])
 		nx += w2 + 1.0
 		i += 1
-	boxes.append(Rect2(-60, 9.8, 55.5, 9.2))
 
 	# north buildings (right of school)
 	var rx := 16.0
@@ -70,9 +70,9 @@ func _build() -> void:
 		g.add_child(W.box(9, h3, 8, palette[i % palette.size()], rx + 4.5, h3 / 2.0, 14))
 		for c in range(3):
 			g.add_child(W.box(1.1, 1.2, 0.1, 0x7fb6d9, rx + 1.5 + c * 2.6, 2.2, 9.96))
+		boxes.append([Rect2(rx, 10.0, 9.0, 8.0), 0.0, h3])
 		rx += 10.0
 		i += 1
-	boxes.append(Rect2(15.8, 9.8, 44.2, 9.2))
 
 	# school
 	g.add_child(W.box(16, 9, 8, 0xf0e2c8, 6, 4.5, 16))
@@ -94,7 +94,7 @@ func _build() -> void:
 	label.position = Vector3(6, 7.4, 11.86)
 	label.rotation.y = PI
 	g.add_child(label)
-	boxes.append(Rect2(-2.2, 11.8, 16.4, 8.4))
+	boxes.append([Rect2(-2.2, 11.8, 16.4, 8.4), 0.0, 9.4])
 
 	# walkway to school
 	g.add_child(W.box(4, 0.03, 4.5, 0xc9c5bc, 6, 0.02, 9.7))

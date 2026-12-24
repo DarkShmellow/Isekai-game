@@ -3,8 +3,8 @@ extends RefCounted
 # The village world: ground, paths, the player's detailed house, simple houses, and places people work.
 
 var group := Node3D.new()
-var boxes: Array = []    # Rect2 colliders
-var circles: Array = []  # Vector3(x, z, radius)
+var boxes: Array = []    # [Rect2(x, z, w, d), bottom, top]
+var circles: Array = []  # [x, z, radius, bottom, top]
 var houses: Array = []   # Array of dictionaries: {x, z, door, home, tangent}
 var house: House         # the player's detailed house (house 0)
 
@@ -155,7 +155,7 @@ func _build_house(x: float, z: float, w: float, d: float, wall: int, roof_c: int
 	var door := Vector3(x + dirx * (d / 2.0 + 0.14), 0, z + dirz * (d / 2.0 + 0.14))
 	var home := Vector3(x + dirx * (d / 2.0 + 1.35), 0, z + dirz * (d / 2.0 + 1.35))
 	var tangent := Vector3(-dirz, 0, dirx)
-	circles.append(Vector3(x, z, (w / 2.0 + d / 2.0) / 2.0 + 0.55))
+	circles.append([x, z, (w / 2.0 + d / 2.0) / 2.0 + 0.3, 0.0, h + 1.8])
 	return {"x": x, "z": z, "door": door, "home": home, "tangent": tangent}
 
 func _build() -> void:
@@ -238,7 +238,7 @@ func _build() -> void:
 		mg.add_child(W.box(1.0, 1.0, 0.12, 0x9fd0e8, wx, 1.9, 2.54))
 	mg.position = Vector3(-8, 0, -27)
 	g.add_child(mg)
-	boxes.append(Rect2(-12.3, -29.8, 8.6, 5.6))
+	boxes.append([Rect2(-12.3, -29.8, 8.6, 5.6), 0.0, 3.4])
 
 	# mayor station booth
 	g.add_child(W.box(0.14, 2.5, 0.14, 0x7a4a3a, 2.9, 1.25, -24.7))
@@ -247,13 +247,13 @@ func _build() -> void:
 	g.add_child(W.box(0.14, 2.5, 0.14, 0x7a4a3a, 5.1, 1.25, -25.9))
 	g.add_child(W.box(2.9, 0.14, 2.0, 0x8a3b2e, 4, 2.6, -25.3))
 	g.add_child(W.box(1.7, 0.9, 0.5, 0x8a5a2b, 4, 0.45, -25.2))
-	boxes.append(Rect2(3.0, -25.55, 2.0, 0.7))
+	boxes.append([Rect2(3.0, -25.55, 2.0, 0.7), 0.0, 2.7])
 
 	# gate pillars
 	for gx in [-2.4, 2.4]:
 		g.add_child(W.box(1.0, 2.9, 1.0, 0x8f8f8f, gx, 1.45, -34))
 		g.add_child(W.box(1.2, 0.3, 1.2, 0x7a7a7a, gx, 3.0, -34))
-		circles.append(Vector3(gx, -34, 0.75))
+		circles.append([gx, -34, 0.75, 0.0, 3.15])
 
 	# market stalls
 	var stall_colors := [0xc0392b, 0x2e6da4]
@@ -274,7 +274,8 @@ func _build() -> void:
 		st.add_child(W.box(0.4, 0.25, 0.4, 0x8d6e63, 0.9, 1.12, 0.3))
 		st.position = s
 		g.add_child(st)
-		circles.append(Vector3(s.x, s.z, 1.5))
+		# only the table blocks; the player can jump on it under the canopy
+		boxes.append([Rect2(s.x - 1.5, s.z - 0.75, 3.0, 1.5), 0.0, 1.0])
 
 	# farms
 	for f in farms:
@@ -294,7 +295,7 @@ func _build() -> void:
 	well.add_child(W.box(2.6, 0.12, 1.4, 0x8a3b2e, 0, 2.15, 0))
 	well.position = Vector3(-3.6, 0, -3.2)
 	g.add_child(well)
-	circles.append(Vector3(-3.6, -3.2, 1.1))
+	circles.append([-3.6, -3.2, 1.05, 0.0, 0.92])
 
 	# healer green aura
 	_aura = MeshInstance3D.new()

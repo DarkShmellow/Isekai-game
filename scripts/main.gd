@@ -33,6 +33,7 @@ var age_mult := 1
 var freeze := false
 var debug_on := false
 var game_time := 0.0
+var _settings_return := -1  # state to go back to after the in-game settings card
 var player_female := false
 
 # cutscene state
@@ -107,6 +108,7 @@ func _ready() -> void:
 	var student_rig := Human.new({"hair": 0x2b1d1a, "shirt": 0xf2f2f2, "pants": 0x2b3a66, "scale": 0.95})
 	add_child(student_rig.root)
 	player = Player.new(student_rig)
+	player.rig.root.visible = false  # hidden in the menus and the maker; shown by the game loop
 	player.pos = Vector3(-18, 0, -6.2)
 	player.yaw = PI / 2.0
 	player.cam_yaw = -PI / 2.0
@@ -121,7 +123,10 @@ func _ready() -> void:
 	ui.play_pressed.connect(_show_maker)
 	ui.settings_pressed.connect(_show_settings)
 	ui.logout_pressed.connect(_on_logout)
-	ui.settings_back.connect(_show_menu)
+	ui.settings_back.connect(_on_settings_back)
+	ui.game_settings_pressed.connect(_open_game_settings)
+	ui.zoom_in_pressed.connect(func(): _zoom_by(-0.15))
+	ui.zoom_out_pressed.connect(func(): _zoom_by(0.15))
 	ui.sens_changed.connect(_on_sens_changed)
 	ui.show_buttons_changed.connect(_on_show_buttons)
 	ui.fullscreen_changed.connect(_on_fullscreen)
@@ -210,6 +215,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and not ui.touch_active:
 			if (state == S.CITY or state == S.VILLAGE) and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			if state == S.CITY or state == S.VILLAGE:
+				_zoom_by(-0.15)
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			if state == S.CITY or state == S.VILLAGE:
+				_zoom_by(0.15)
 
 func _keys() -> Dictionary:
 	var w := Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)
@@ -237,10 +248,10 @@ func _look(dx: float, dy: float, k: float) -> void:
 	var k2 := k * float(settings["sensitivity"])
 	player.cam_yaw -= dx * k2
 	player.cam_pitch += dy * k2 * 0.85
-	var in_room: bool = state == S.VILLAGE and house.is_inside(player.pos)
-	var max_p := 1.05 if in_room else 1.15
-	var min_p := 0.35 if in_room else -0.4
-	player.cam_pitch = clampf(player.cam_pitch, min_p, max_p)
+	player.cam_pitch = clampf(player.cam_pitch, -0.4, 1.15)
+
+func _zoom_by(d: float) -> void:
+	player.cam_zoom = clampf(player.cam_zoom + d, 0.45, 2.6)
 
 func _can_act() -> bool:
 	return state == S.VILLAGE or state == S.CITY
@@ -369,11 +380,29 @@ func _show_menu() -> void:
 	_show_backdrop_city()
 
 func _show_settings() -> void:
+	_settings_return = -1
 	state = S.SETTINGS
 	ui.hide_all_screens()
 	ui.set_settings_view(settings)
 	ui.settings_screen.visible = true
 	_show_backdrop_city()
+
+# Open the settings card over the running game and come back to it after Back.
+func _open_game_settings() -> void:
+	if state != S.CITY and state != S.VILLAGE:
+		return
+	_settings_return = state
+	state = S.SETTINGS
+	ui.set_settings_view(settings)
+	ui.settings_screen.visible = true
+
+func _on_settings_back() -> void:
+	if _settings_return >= 0:
+		state = _settings_return
+		_settings_return = -1
+		ui.hide_all_screens()
+	else:
+		_show_menu()
 
 func _apply_settings() -> void:
 	if not OS.has_feature("mobile") and not OS.has_feature("web"):
@@ -758,17 +787,16 @@ func _process(delta: float) -> void:
 		_:
 			pass
 
-	ui.set_touch_visible(state == S.CITY or state == S.VILLAGE)
+	ui.set_touch_visible((state == S.CITY or state == S.VILLAGE) and player.control_enabled)
 	ui.top_flow.visible = bool(settings["show_buttons"]) and state >= S.CITY
+	ui.set_game_settings_visible(state == S.CITY or state == S.VILLAGE)
 	_update_lighting()
 	_update_hud()
 	_update_cry_text(dt)
 	_update_debug(dt)
 
 func _update_city(dt: float) -> void:
-	player.update(dt, _keys(), city.boxes, [], null)
-	player.pos.x = clampf(player.pos.x, -26.0, 28.0)
-	player.pos.z = clampf(player.pos.z, -8.0, 11.4)
+	player.update(dt, _keys(), city.boxes, [], Callable())
 	player.update_camera(camera)
 	if player.pos.z > -3.45:
 		_start_cutscene()
@@ -824,7 +852,7 @@ func _update_village(dt: float) -> void:
 	cols.append_array(showcase.boxes)
 	var circs: Array = village.circles
 	circs.append_array(showcase.circles)
-	player.update(dt, _keys(), cols, circs, showcase.boundary())
+	player.update(dt, _keys(), cols, circs, showcase.terrain_height)
 
 	_update_mom(dt)
 	Npc.update_people(people, village, day_time, dt, freeze)
@@ -833,21 +861,15 @@ func _update_village(dt: float) -> void:
 		player.rig.root.position = player.pos
 		player.rig.root.rotation.y = player.yaw
 	var inside: bool = house.is_inside(player.pos)
-	var sh = showcase.inside_of(player.pos)
 	house.update(dt, inside)
 	showcase.update(player.pos)
-	player.cam_zoom = 1.0
-	if inside:
-		player.cam_bounds = house.cam_bounds
-	elif sh != null:
-		player.cam_bounds = sh["cam"]
-	else:
-		player.cam_bounds = null
 	player.update_camera(camera)
 
 	ui.btn_cry.visible = player.age < 4.5 and not player.held
 
 func _update_lighting() -> void:
+	if state == S.SETTINGS and _settings_return >= 0:
+		return
 	if state == S.CITY or state == S.CUTSCENE or state == S.LOGIN or state == S.MENU or state == S.SETTINGS or state == S.MAKER:
 		env.ambient_light_energy = 0.6
 		sun.light_energy = 1.5

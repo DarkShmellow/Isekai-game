@@ -35,7 +35,7 @@ const ZONES := [
 const TITLES := ["Small villager house", "Medium house", "Big house", "Small shop"]
 
 var group := Node3D.new()
-var boxes: Array = []      # Rect2 colliders (x, z, w, d)
+var boxes: Array = []      # [Rect2(x, z, w, d), bottom, top]
 var circles: Array = []    # Vector3(x, z, radius)
 var buildings: Array = []  # enterable buildings: {x, z, w, d, roof, cam, label, in_*}
 
@@ -44,8 +44,27 @@ func _init() -> void:
 
 # ---------------- public API ----------------
 
-func boundary() -> Dictionary:
-	return {"circle": Vector3(0, 0, 59), "rect": Rect2(-AREA_X, WALK_Z0, AREA_X * 2.0, WALK_Z1 - WALK_Z0)}
+# Real ground height: hills at the back and the fortress mounds. Flat 0 elsewhere.
+func terrain_height(x: float, z: float) -> float:
+	var h := 0.0
+	for zn in ZONES:
+		var cx: float = zn["cx"]
+		var ph: float = zn["phase"]
+		# fortress mound: a smooth walkable ramp up to the flat top
+		if z < FZ + 14.0:
+			var d := sqrt((x - cx) * (x - cx) + (z - FZ) * (z - FZ))
+			if d <= 4.62:
+				h = maxf(h, 2.0)
+			elif d <= 7.48:
+				h = maxf(h, lerpf(2.0, 1.125, (d - 4.62) / 2.86))
+			elif d <= 11.0:
+				h = maxf(h, lerpf(1.125, 0.0, (d - 7.48) / 3.52))
+		# hilly forest land at the back
+		if z <= LAND_FRONT and z >= LAND_BACK and absf(x - cx) <= 40.0:
+			var fx := clampf((40.0 - absf(x - cx)) / 4.0, 0.0, 1.0)
+			var fz := clampf((z - LAND_BACK) / 4.0, 0.0, 1.0)
+			h = maxf(h, _hill(x, z, ph) * minf(fx, fz))
+	return h
 
 func inside_of(pos: Vector3):
 	for b in buildings:
@@ -171,11 +190,12 @@ func _add_enterable(root: Node3D, roof: Node3D, bx: float, bz: float, w: float, 
 	buildings.append(rec)
 	root.set_meta("rec", rec)
 	# wall colliders, with a gap for the door in the middle of the front (+z) wall
-	boxes.append(Rect2(bx - hw, bz + hd - 0.25, hw - 0.72, 0.5))
-	boxes.append(Rect2(bx + 0.72, bz + hd - 0.25, hw - 0.72, 0.5))
-	boxes.append(Rect2(bx - hw, bz - hd - 0.25, w, 0.5))
-	boxes.append(Rect2(bx - hw - 0.25, bz - hd, 0.5, d))
-	boxes.append(Rect2(bx + hw - 0.25, bz - hd, 0.5, d))
+	var wall_h := 3.1
+	boxes.append([Rect2(bx - hw, bz + hd - 0.25, hw - 0.72, 0.5), 0.0, wall_h])
+	boxes.append([Rect2(bx + 0.72, bz + hd - 0.25, hw - 0.72, 0.5), 0.0, wall_h])
+	boxes.append([Rect2(bx - hw, bz - hd - 0.25, w, 0.5), 0.0, wall_h])
+	boxes.append([Rect2(bx - hw - 0.25, bz - hd, 0.5, d), 0.0, wall_h])
+	boxes.append([Rect2(bx + hw - 0.25, bz - hd, 0.5, d), 0.0, wall_h])
 
 # ---------------- Quaternius Medieval Village MegaKit buildings ----------------
 
@@ -389,7 +409,8 @@ func _slavic_building(bx: float, bz: float, kind: String) -> Dictionary:
 	var ab := _aabb_of(n)
 	var rec_w := ab.size.x
 	var rec_d := ab.size.z
-	boxes.append(Rect2(bx + ab.position.x, bz + ab.position.z, ab.size.x, ab.size.z))
+	var top_y: float = maxf(1.0, ab.position.y + ab.size.y)
+	boxes.append([Rect2(bx + ab.position.x, bz + ab.position.z, ab.size.x, ab.size.z), 0.0, top_y])
 	# the pack's own room scenes inside the buildings
 	match kind:
 		"medium", "big":
@@ -409,7 +430,6 @@ func _build_fortress(zn: Dictionary, fx: float) -> void:
 	# raised earth mound: two steps, so the ground is not flat
 	g.add_child(W.cyl(r * 0.68, r, 1.15, 0x7f9a52, fx, 0.55, fz, 28))
 	g.add_child(W.cyl(r * 0.42, r * 0.68, 0.9, 0x8fa85e, fx, 1.55, fz, 28))
-	circles.append(Vector3(fx, fz, r - 0.3))
 	var root := Node3D.new()
 	root.position = Vector3(fx, 2.0, fz)
 	g.add_child(root)

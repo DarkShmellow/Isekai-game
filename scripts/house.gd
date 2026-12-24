@@ -53,32 +53,34 @@ func _init() -> void:
 	_build_props()
 	_build_furniture()
 
+	# Every collider has a real top height, so the player can jump or fly onto it.
+	# Format: [Rect2(x, z, w, d), bottom, top]
 	var wall_boxes := [
-		Rect2(-3.03, 19.0, 2.41, 0.42),      # front left, left of the door
-		Rect2(0.62, 19.0, 2.41, 0.42),       # front right, right of the door
-		Rect2(-3.03, 24.60, 6.06, 0.42),     # back
-		Rect2(-3.03, 19.0, 0.42, 6.0),       # west
-		Rect2(2.61, 19.0, 0.42, 6.0),        # east
+		[Rect2(-3.03, 19.0, 2.41, 0.42), 0.0, 3.12],      # front left, left of the door
+		[Rect2(0.62, 19.0, 2.41, 0.42), 0.0, 3.12],       # front right, right of the door
+		[Rect2(-3.03, 24.60, 6.06, 0.42), 0.0, 3.12],     # back
+		[Rect2(-3.03, 19.0, 0.42, 6.0), 0.0, 3.12],       # west
+		[Rect2(2.61, 19.0, 0.42, 6.0), 0.0, 3.12],        # east
 	]
 	var fence_boxes := [
-		Rect2(-6.5, 15.5, 5.35, 0.24),       # front left of the path gap
-		Rect2(1.15, 15.5, 5.35, 0.24),       # front right of the path gap
-		Rect2(-6.5, 28.26, 13.0, 0.24),      # back
-		Rect2(-6.5, 15.5, 0.24, 13.0),       # west
-		Rect2(6.26, 15.5, 0.24, 13.0),       # east
+		[Rect2(-6.5, 15.5, 5.35, 0.24), 0.0, 1.0],       # front left of the path gap
+		[Rect2(1.15, 15.5, 5.35, 0.24), 0.0, 1.0],       # front right of the path gap
+		[Rect2(-6.5, 28.26, 13.0, 0.24), 0.0, 1.0],      # back
+		[Rect2(-6.5, 15.5, 0.24, 13.0), 0.0, 1.0],       # west
+		[Rect2(6.26, 15.5, 0.24, 13.0), 0.0, 1.0],       # east
 	]
 	var furn_boxes := [
-		Rect2(-2.5, 22.25, 1.48, 2.2),       # bed
-		Rect2(0.89, 22.88, 1.7, 1.0),        # table
-		Rect2(1.5, 22.18, 0.52, 0.52),       # chair north
-		Rect2(0.3, 23.14, 0.5, 0.52),        # chair west
-		Rect2(1.98, 19.7, 0.62, 1.36),       # dresser
-		Rect2(-2.63, 19.98, 0.33, 1.15),     # bookcase
-		Rect2(2.1, 24.05, 0.44, 0.44),       # plant
-		Rect2(-6.3, 19.35, 2.0, 5.55),       # wagon
-		Rect2(3.65, 24.05, 1.1, 1.1),        # crates
+		[Rect2(-2.5, 22.25, 1.48, 2.2), 0.0, 0.55],       # bed
+		[Rect2(0.89, 22.88, 1.7, 1.0), 0.0, 0.82],        # table
+		[Rect2(1.5, 22.18, 0.52, 0.52), 0.0, 0.9],        # chair north
+		[Rect2(0.3, 23.14, 0.5, 0.52), 0.0, 0.9],         # chair west
+		[Rect2(1.98, 19.7, 0.62, 1.36), 0.0, 0.95],       # dresser
+		[Rect2(-2.63, 19.98, 0.33, 1.15), 0.0, 1.75],     # bookcase
+		[Rect2(2.1, 24.05, 0.44, 0.44), 0.0, 0.9],        # plant
+		[Rect2(-6.3, 19.35, 2.0, 5.55), 0.0, 1.1],        # wagon
+		[Rect2(3.65, 24.05, 1.1, 1.1), 0.0, 0.9],         # crates
 	]
-	var door_col := Rect2(-0.66, 19.1, 1.32, 0.16)
+	var door_col := [Rect2(-0.66, 19.1, 1.32, 0.16), 0.0, 2.1]
 	_static_cols = wall_boxes + fence_boxes + furn_boxes
 	_closed_cols = _static_cols + [door_col]
 
