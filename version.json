@@ -1,9 +1,9 @@
 {
-  "version": 4,
+  "version": 5,
   "date": "2026-12-24",
-  "commit": "bc6ae92c57be607c4f02601eb52d61c673131d85",
-  "note": "Smoother anime character animation with walk, run, sneak, crawl, carry and idle. Village rebuilt: new plaza and streets, kit-built houses with roofs, windows, shutters, doors and flower boxes, new well, smithy, healer garden, stalls, farms, lamp posts and gate.",
-  "pck": "updates/v4.pck",
-  "pck_sha256": "2bbd70e220226ef45932dcaa4bd3818ef4c259866e27aae1539d7d444d083ec9",
-  "pck_size": 188156
+  "commit": "7e431805e0e2aad1b5978a01cb587c0c8b14a630",
+  "note": "Animation fixes: crawling now moves its limbs, and step rate follows walking speed so the feet do not slide (walk, run, sneak, carry, crawl). Village fixes: real colliders for farm fences, hay bales, crates, tree trunks and booth posts; booth counter and forge heights match what you see. Filmic tonemapping so bright walls and skin do not clip to white.",
+  "pck": "updates/v5.pck",
+  "pck_sha256": "c994c9d1ce2c70db961fd85ad3f395ce407ce9bf62dac38b0d18da92351dd6b0",
+  "pck_size": 189052
 }
