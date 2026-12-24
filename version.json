@@ -1,9 +1,9 @@
 {
-  "version": 3,
+  "version": 4,
   "date": "2026-12-24",
-  "commit": "dbe8ebf61d963e87b48a168402d2015dfaf39158",
-  "note": "Maker duplicate fixed. Real box and terrain heights, no invisible walls, can stand on things. 3rd person camera stays inside buildings, zoom with buttons or wheel. Settings button in game.",
-  "pck": "updates/v3.pck",
-  "pck_sha256": "5b8ef0f455066e1563674bb007b86488a82fc09e496c698569027ff62fa2da7c",
-  "pck_size": 174140
+  "commit": "bc6ae92c57be607c4f02601eb52d61c673131d85",
+  "note": "Smoother anime character animation with walk, run, sneak, crawl, carry and idle. Village rebuilt: new plaza and streets, kit-built houses with roofs, windows, shutters, doors and flower boxes, new well, smithy, healer garden, stalls, farms, lamp posts and gate.",
+  "pck": "updates/v4.pck",
+  "pck_sha256": "2bbd70e220226ef45932dcaa4bd3818ef4c259866e27aae1539d7d444d083ec9",
+  "pck_size": 188156
 }
