@@ -142,6 +142,16 @@ func _pose(bone: String, pitch := 0.0, yaw := 0.0, roll := 0.0) -> void:
 	var q := Quaternion(Z_AXIS, roll) * Quaternion(X_AXIS, pitch) * Quaternion(Y_AXIS, yaw)
 	_skeleton.set_bone_pose_rotation(idx, rest * q)
 
+# Upper arm: first roll it down to the side of the body, then swing it forward / back
+# around the sideways axis (X). Negative pitch swings the hanging arm forward.
+func _pose_arm(bone: String, roll: float, pitch: float) -> void:
+	var idx: int = _bones.get(bone, -1)
+	if idx < 0:
+		return
+	var rest: Quaternion = _rest.get(bone, Quaternion.IDENTITY)
+	var q := Quaternion(X_AXIS, pitch) * Quaternion(Z_AXIS, roll)
+	_skeleton.set_bone_pose_rotation(idx, rest * q)
+
 func animate(dt: float, speed := 0.0) -> void:
 	if _skeleton == null:
 		return
@@ -176,7 +186,7 @@ func animate(dt: float, speed := 0.0) -> void:
 
 	# how far the legs and arms swing
 	var leg_amp := amp * (1.0 + 0.45 * run) * (1.0 - 0.60 * sneak) * (1.0 - 0.75 * carry)
-	var arm_amp := amp * (0.55 + 0.70 * run) * (1.0 - 0.45 * sneak) * (1.0 - carry) * (1.0 - held) * (1.0 + 1.0 * crawl)
+	var arm_amp := amp * (0.55 + 0.35 * run) * (1.0 - 0.40 * sneak) * (1.0 - 0.90 * carry) * (1.0 - held) * (1.0 - 0.40 * crawl)
 
 	# torso lean (radians, positive = forward)
 	var hips_pitch := 0.04 * amp + 0.10 * run * amp + 0.30 * sneak + 1.02 * crawl + 0.05 * carry + 0.22 * held
@@ -196,11 +206,14 @@ func animate(dt: float, speed := 0.0) -> void:
 	var ft_l := clampf(-(lw_l + kn_l) * 0.35, -0.5, 0.5)
 	var ft_r := clampf(-(lw_r + kn_r) * 0.35, -0.5, 0.5)
 
-	# arms: hang at the sides, swing against the legs, reach forward for carry and crawl
-	var arm_roll := 1.06 - 0.05 * carry - 0.02 * br * calm + 0.16 * crawl - 0.06 * held
-	var yaw_l := sn * arm_amp - 1.10 * carry - 0.30 * crawl
-	var yaw_r := sn * arm_amp + 1.10 * carry + 0.30 * crawl
-	var bend := 0.14 + 0.85 * run + 0.18 * sneak + 0.30 * carry + 0.06 * crawl
+	# arms: hang close to the body, swing forward and back against the legs,
+	# bend the elbow on a run, and reach forward for carry and crawl
+	var arm_roll := 1.42 - 0.06 * run - 0.05 * carry + 0.10 * crawl - 0.16 * held - 0.02 * br * calm
+	var swing_l := sn * arm_amp - 1.05 * carry - 0.95 * crawl
+	var swing_r := -sn * arm_amp - 1.05 * carry - 0.95 * crawl
+	var bend := 0.18 + 1.05 * run + 0.15 * sneak + 0.60 * carry + 0.25 * crawl
+	var bend_l := bend + 0.25 * run * maxf(0.0, -sn)
+	var bend_r := bend + 0.25 * run * maxf(0.0, sn)
 
 	# small head / shoulder breathing roll while standing
 	var idle_sway := sin(idle * 1.8) * 0.02 * calm
@@ -218,7 +231,7 @@ func animate(dt: float, speed := 0.0) -> void:
 	_pose("J_Bip_R_LowerLeg", kn_r, 0.0, 0.0)
 	_pose("J_Bip_L_Foot", ft_l, 0.0, 0.0)
 	_pose("J_Bip_R_Foot", ft_r, 0.0, 0.0)
-	_pose("J_Bip_L_UpperArm", 0.0, yaw_l, -arm_roll)
-	_pose("J_Bip_R_UpperArm", 0.0, yaw_r, arm_roll)
-	_pose("J_Bip_L_LowerArm", 0.0, -bend, 0.0)
-	_pose("J_Bip_R_LowerArm", 0.0, bend, 0.0)
+	_pose_arm("J_Bip_L_UpperArm", -arm_roll, swing_l)
+	_pose_arm("J_Bip_R_UpperArm", arm_roll, swing_r)
+	_pose("J_Bip_L_LowerArm", 0.0, -bend_l, 0.0)
+	_pose("J_Bip_R_LowerArm", 0.0, bend_r, 0.0)
