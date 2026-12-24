@@ -2,8 +2,12 @@ class_name MazatCharacter
 extends Node3D
 # Anime character built from the Mazat parts in Assets/mazat (face, hair, clothes).
 # Same simple interface as Human: root, mode, animate(dt, speed), set_scale(s).
+# Animation: blended walk / run / sneak / crawl / carry / held poses with idle breathing.
 
 const DIR := "res://Assets/mazat/"
+const X_AXIS := Vector3.RIGHT
+const Y_AXIS := Vector3.UP
+const Z_AXIS := Vector3.BACK
 
 var root: Node3D
 var mode := "idle"
@@ -14,9 +18,25 @@ var _model: Node3D
 var _skeleton: Skeleton3D
 var _norm := 1.0
 var _extra := 1.0
+var _base_y := 0.0
 var _phase := 0.0
+var _idle_t := 0.0
 var _amp := 0.0
+var _run := 0.0
+var _sneak := 0.0
+var _crawl := 0.0
+var _carry := 0.0
+var _held := 0.0
 var _bones: Dictionary = {}
+var _rest: Dictionary = {}
+
+const BONE_LIST: Array[String] = [
+	"J_Bip_C_Hips", "J_Bip_C_Spine", "J_Bip_C_Chest", "J_Bip_C_UpperChest", "J_Bip_C_Neck", "J_Bip_C_Head",
+	"J_Bip_L_Shoulder", "J_Bip_R_Shoulder", "J_Bip_L_UpperArm", "J_Bip_R_UpperArm",
+	"J_Bip_L_LowerArm", "J_Bip_R_LowerArm", "J_Bip_L_Hand", "J_Bip_R_Hand",
+	"J_Bip_L_UpperLeg", "J_Bip_R_UpperLeg", "J_Bip_L_LowerLeg", "J_Bip_R_LowerLeg",
+	"J_Bip_L_Foot", "J_Bip_R_Foot",
+]
 
 func _init(o: Dictionary = {}) -> void:
 	root = self
@@ -41,9 +61,12 @@ func _build() -> void:
 	_add_part(DIR + "outfit_%s_%d.glb" % [g, clampi(int(look.get("outfit", 0)), 0, 2)], false)
 	_add_part(DIR + "hair_%s_%d.glb" % [g, clampi(int(look.get("hair", 0)), 0, 5)], true)
 
-	# cache bone indexes for the simple walk cycle
-	for bn in ["J_Bip_L_UpperLeg", "J_Bip_R_UpperLeg", "J_Bip_L_LowerLeg", "J_Bip_R_LowerLeg", "J_Bip_L_UpperArm", "J_Bip_R_UpperArm", "J_Bip_L_LowerArm", "J_Bip_R_LowerArm"]:
-		_bones[bn] = _skeleton.find_bone(bn)
+	# cache bone indexes and rest rotations for the animation
+	for bn in BONE_LIST:
+		var bi := _skeleton.find_bone(bn)
+		_bones[bn] = bi
+		if bi >= 0:
+			_rest[bn] = _skeleton.get_bone_rest(bi).basis.get_rotation_quaternion()
 
 	# make the model about 1.68 m (girl) or 1.78 m (boy) tall at scale 1 and stand on the ground
 	var bb := _model_box()
@@ -54,6 +77,7 @@ func _build() -> void:
 	_extra = float(look.get("scale", 1.0))
 	_model.scale = Vector3.ONE * _norm * _extra
 	_model.position.y = -bb.position.y * _norm * _extra
+	_base_y = _model.position.y
 
 func _model_box() -> AABB:
 	var box := AABB()
@@ -105,37 +129,88 @@ func set_body_scale(s: float) -> void:
 	if _model != null:
 		_model.scale = Vector3.ONE * _norm * _extra
 
-func _pose_x(bone: String, ang: float) -> void:
+# Turn one bone around the character's axes, on top of its rest rotation.
+# Positive pitch (X) leans the upper body forward and swings the thigh back.
+# Positive yaw (Y) turns the chest / swings the left arm back. Roll (Z) lowers the arms.
+func _pose(bone: String, pitch := 0.0, yaw := 0.0, roll := 0.0) -> void:
 	var idx: int = _bones.get(bone, -1)
 	if idx < 0:
 		return
-	var rest: Quaternion = _skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
-	_skeleton.set_bone_pose_rotation(idx, rest * Quaternion(Vector3.RIGHT, ang))
-
-func _pose_arm(bone: String, lower: float, swing: float) -> void:
-	var idx: int = _bones.get(bone, -1)
-	if idx < 0:
-		return
-	var rest: Quaternion = _skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
-	_skeleton.set_bone_pose_rotation(idx, rest * Quaternion(Vector3.BACK, lower) * Quaternion(Vector3.UP, swing))
+	var rest: Quaternion = _rest.get(bone, Quaternion.IDENTITY)
+	var q := Quaternion(Z_AXIS, roll) * Quaternion(X_AXIS, pitch) * Quaternion(Y_AXIS, yaw)
+	_skeleton.set_bone_pose_rotation(idx, rest * q)
 
 func animate(dt: float, speed := 0.0) -> void:
 	if _skeleton == null:
 		return
-	var moving: bool = speed > 0.05 and mode != "held" and mode != "idle" and mode != "crawl"
-	var target := clampf(speed * 0.2, 0.3, 0.66) if moving else 0.0
-	_amp = move_toward(_amp, target, dt * 3.5)
-	if mode == "crawl" or mode == "held":
-		_amp = move_toward(_amp, 0.0, dt * 4.0)
-	_phase += dt * (6.5 + speed * 1.7) if moving else dt * 1.6
-	var s := sin(_phase) * _amp
-	# legs: forward is a negative X turn on the thigh, the knee bends backward
-	_pose_x("J_Bip_L_UpperLeg", -s)
-	_pose_x("J_Bip_R_UpperLeg", s)
-	_pose_x("J_Bip_L_LowerLeg", maxf(0.0, sin(_phase - 0.9)) * _amp * 1.3)
-	_pose_x("J_Bip_R_LowerLeg", maxf(0.0, -sin(_phase - 0.9)) * _amp * 1.3)
-	# arms hang at the sides and swing against the legs
-	var lower := 1.0 if mode == "held" else 1.08
-	var swing := clampf(s * 0.55, -0.5, 0.5)
-	_pose_arm("J_Bip_L_UpperArm", -lower, swing)
-	_pose_arm("J_Bip_R_UpperArm", lower, swing)
+	var moving: bool = speed > 0.05 and (mode == "walk" or mode == "run" or mode == "sneak" or mode == "carry")
+	# smooth mode weights so changes blend instead of popping
+	_run = move_toward(_run, 1.0 if mode == "run" else 0.0, dt * 5.0)
+	_sneak = move_toward(_sneak, 1.0 if mode == "sneak" else 0.0, dt * 5.0)
+	_crawl = move_toward(_crawl, 1.0 if mode == "crawl" else 0.0, dt * 4.0)
+	_carry = move_toward(_carry, 1.0 if mode == "carry" else 0.0, dt * 5.0)
+	_held = move_toward(_held, 1.0 if mode == "held" else 0.0, dt * 5.0)
+	var target_amp := clampf(speed * 0.2, 0.34, 0.68) if moving else 0.0
+	_amp = move_toward(_amp, target_amp, dt * 4.0)
+	if moving:
+		_phase += dt * (4.4 + speed * 1.85)
+	_idle_t += dt
+
+	var sn := sin(_phase)
+	var idle := _idle_t
+	var br := sin(idle * 1.8)
+	var amp := _amp
+	var run := _run
+	var sneak := _sneak
+	var crawl := _crawl
+	var carry := _carry
+	var held := _held
+
+	# how far the legs and arms swing
+	var leg_amp := amp * (1.0 + 0.45 * run) * (1.0 - 0.60 * sneak) * (1.0 - 0.75 * carry)
+	var arm_amp := amp * (0.55 + 0.70 * run) * (1.0 - 0.45 * sneak) * (1.0 - carry) * (1.0 - held)
+
+	# torso lean (radians, positive = forward)
+	var hips_pitch := 0.04 * amp + 0.10 * run * amp + 0.30 * sneak + 1.02 * crawl + 0.05 * carry + 0.22 * held
+	var spine_pitch := 0.03 * amp + 0.10 * run * amp - 0.06 * sneak - 0.34 * crawl + 0.02 * carry + br * 0.012
+	var chest_pitch := 0.02 * amp + 0.06 * run * amp - 0.04 * sneak - 0.22 * crawl + br * 0.010
+	var calm := 1.0 - amp
+	var hip_yaw := -sn * amp * 0.08 + sin(idle * 0.5) * 0.035 * calm
+	var chest_yaw := sn * amp * (0.20 + 0.14 * run) + sin(idle * 0.5) * 0.025 * calm
+	var head_pitch := -(hips_pitch + spine_pitch + chest_pitch) * 0.60 + 0.03 * sin(idle * 1.3)
+	var head_yaw := -chest_yaw * 0.55 + sin(idle * 0.42) * 0.14 * calm
+
+	# legs: a negative pitch swings the thigh forward, a positive knee bend folds the shin back
+	var lw_l := -sn * leg_amp - 0.38 * sneak - 0.85 * crawl
+	var lw_r := sn * leg_amp - 0.38 * sneak - 0.45 * crawl
+	var kn_l := maxf(0.0, sin(_phase - 0.95)) * leg_amp * (1.25 + 0.95 * run) + 0.55 * sneak + 1.30 * crawl + 0.08
+	var kn_r := maxf(0.0, -sin(_phase - 0.95)) * leg_amp * (1.25 + 0.95 * run) + 0.55 * sneak + 0.90 * crawl + 0.08
+	var ft_l := clampf(-(lw_l + kn_l) * 0.35, -0.5, 0.5)
+	var ft_r := clampf(-(lw_r + kn_r) * 0.35, -0.5, 0.5)
+
+	# arms: hang at the sides, swing against the legs, reach forward for carry and crawl
+	var arm_roll := 1.06 - 0.05 * carry - 0.02 * br * calm + 0.16 * crawl - 0.06 * held
+	var yaw_l := sn * arm_amp - 1.10 * carry - 0.30 * crawl
+	var yaw_r := sn * arm_amp + 1.10 * carry + 0.30 * crawl
+	var bend := 0.14 + 0.85 * run + 0.18 * sneak + 0.30 * carry + 0.06 * crawl
+
+	# small head / shoulder breathing roll while standing
+	var idle_sway := sin(idle * 1.8) * 0.02 * calm
+	_model.position.y = _base_y + absf(sin(_phase)) * amp * (0.022 + 0.030 * run) + br * 0.004 - 0.10 * sneak - 0.44 * crawl
+
+	_pose("J_Bip_C_Hips", hips_pitch, hip_yaw, 0.0)
+	_pose("J_Bip_C_Spine", spine_pitch, 0.0, 0.0)
+	_pose("J_Bip_C_Chest", chest_pitch, chest_yaw * 0.6, idle_sway * 0.5)
+	_pose("J_Bip_C_UpperChest", chest_pitch * 0.5, chest_yaw * 0.4, idle_sway * 0.5)
+	_pose("J_Bip_C_Neck", head_pitch * 0.35, head_yaw * 0.35, 0.0)
+	_pose("J_Bip_C_Head", head_pitch * 0.65, head_yaw * 0.65, 0.0)
+	_pose("J_Bip_L_UpperLeg", lw_l - hips_pitch, 0.0, 0.0)
+	_pose("J_Bip_R_UpperLeg", lw_r - hips_pitch, 0.0, 0.0)
+	_pose("J_Bip_L_LowerLeg", kn_l, 0.0, 0.0)
+	_pose("J_Bip_R_LowerLeg", kn_r, 0.0, 0.0)
+	_pose("J_Bip_L_Foot", ft_l, 0.0, 0.0)
+	_pose("J_Bip_R_Foot", ft_r, 0.0, 0.0)
+	_pose("J_Bip_L_UpperArm", 0.0, yaw_l, -arm_roll)
+	_pose("J_Bip_R_UpperArm", 0.0, yaw_r, arm_roll)
+	_pose("J_Bip_L_LowerArm", 0.0, -bend, 0.0)
+	_pose("J_Bip_R_LowerArm", 0.0, bend, 0.0)
