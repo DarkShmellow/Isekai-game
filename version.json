@@ -1,7 +1,7 @@
 {
   "version": 2,
   "date": "2026-12-24",
-  "commit": "",
+  "commit": "a86ab1649e835ff15259c9fc50920d52926a9890",
   "note": "Adds the in-game updater. New install: AnotherWorld-v2.apk. Next updates come as small patch files.",
   "pck": "",
   "pck_sha256": "",
