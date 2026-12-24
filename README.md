@@ -28,6 +28,16 @@ Renderer: Mobile. Main scene: `main.tscn`. Everything is built in code (`scripts
 - One male character (the father) walks in circles around the house.
 - Tester buttons: Debug (family lines), View, Age ×10, Fly, Freeze, +3h, -1y, Cry.
 
+## Updates in the game
+
+- The app checks `version.json` on GitHub (`main` branch) at start. GitHub address: `https://raw.githubusercontent.com/DarkShmellow/Isekai-game/main/version.json`.
+- If `version` is higher than the version in the app, it downloads the small patch file `pck` (a `.pck` held in the repo under `updates/`), checks `pck_sha256` and `pck_size`, and saves it in `user://updates/v<version>.pck`.
+- A small panel shows the download progress at the bottom left. When it is done, close the game and open it again: the new patch loads before the game starts.
+- No internet: the game starts as usual and tries again later (every 2 minutes).
+- `scripts/updater.gd` is the updater (autoload `Updater`). `BUILT_VERSION` there is the version built into the app; bump it when you make a new full APK or zip.
+- `scripts/boot.gd` (`main.tscn`) is the small entry scene; it loads `game.tscn` (real game) after the patch is loaded. A patch cannot change `boot.gd` or `updater.gd`.
+- A patch is made with Godot export: preset `Patch`, `exclude_filter="Assets/*"`, `--export-pack`. It holds `scripts/*.gdc` and `.remap` files, so it is small (about 10 KB now).
+
 ## Files
 
 - `scripts/main.gd` — game flow, input, camera, lighting, HUD, debug view.

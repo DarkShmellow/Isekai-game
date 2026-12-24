@@ -1,6 +1,9 @@
 {
-  "version": 1,
-  "date": "2026-12-23",
-  "commit": "096761f267318ba24a11c503337c584ef6e468f4",
-  "note": "First public build: Mazat player, login, main menu, settings."
+  "version": 2,
+  "date": "2026-12-24",
+  "commit": "",
+  "note": "Adds the in-game updater. New install: AnotherWorld-v2.apk. Next updates come as small patch files.",
+  "pck": "",
+  "pck_sha256": "",
+  "pck_size": 0
 }
