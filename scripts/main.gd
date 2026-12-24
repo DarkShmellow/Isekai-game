@@ -69,13 +69,16 @@ func _ready() -> void:
 	env.background_color = W.col(0x8fc7ef)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(1, 1, 1)
-	env.ambient_light_energy = 0.6
+	env.ambient_light_energy = 0.66
+	# Filmic tonemapping keeps bright walls and skin from clipping to white (Linear is the default).
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.1
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52, 28, 0)
-	sun.light_energy = 1.5
+	sun.light_energy = 1.65
 	sun.shadow_enabled = false
 	add_child(sun)
 
@@ -871,8 +874,8 @@ func _update_lighting() -> void:
 	if state == S.SETTINGS and _settings_return >= 0:
 		return
 	if state == S.CITY or state == S.CUTSCENE or state == S.LOGIN or state == S.MENU or state == S.SETTINGS or state == S.MAKER:
-		env.ambient_light_energy = 0.6
-		sun.light_energy = 1.5
+		env.ambient_light_energy = 0.66
+		sun.light_energy = 1.65
 		env.background_color = W.col(0x8fc7ef)
 		return
 	if state == S.REBIRTH:
@@ -880,7 +883,7 @@ func _update_lighting() -> void:
 	var hour := day_time
 	var day_f := clampf((hour - 6.0) / 1.6, 0.0, 1.0) * clampf((20.0 - hour) / 1.6, 0.0, 1.0)
 	env.ambient_light_energy = 0.14 + 0.46 * day_f
-	sun.light_energy = 0.05 + 1.4 * day_f
+	sun.light_energy = 0.05 + 1.55 * day_f
 	env.background_color = W.col(0x0c1228).lerp(W.col(0x87c8f0), day_f)
 
 func _update_hud() -> void:

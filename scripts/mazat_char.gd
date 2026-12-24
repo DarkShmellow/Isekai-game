@@ -19,6 +19,7 @@ var _skeleton: Skeleton3D
 var _norm := 1.0
 var _extra := 1.0
 var _base_y := 0.0
+var _leg_len := 0.88
 var _phase := 0.0
 var _idle_t := 0.0
 var _amp := 0.0
@@ -74,6 +75,7 @@ func _build() -> void:
 	var h := bb.end.y - bb.position.y
 	if h > 0.05:
 		_norm = target / h
+	_leg_len = target * 0.5  # hip to sole, used to match step rate to walking speed
 	_extra = float(look.get("scale", 1.0))
 	_model.scale = Vector3.ONE * _norm * _extra
 	_model.position.y = -bb.position.y * _norm * _extra
@@ -143,7 +145,7 @@ func _pose(bone: String, pitch := 0.0, yaw := 0.0, roll := 0.0) -> void:
 func animate(dt: float, speed := 0.0) -> void:
 	if _skeleton == null:
 		return
-	var moving: bool = speed > 0.05 and (mode == "walk" or mode == "run" or mode == "sneak" or mode == "carry")
+	var moving: bool = speed > 0.05 and (mode == "walk" or mode == "run" or mode == "sneak" or mode == "carry" or mode == "crawl")
 	# smooth mode weights so changes blend instead of popping
 	_run = move_toward(_run, 1.0 if mode == "run" else 0.0, dt * 5.0)
 	_sneak = move_toward(_sneak, 1.0 if mode == "sneak" else 0.0, dt * 5.0)
@@ -153,7 +155,13 @@ func animate(dt: float, speed := 0.0) -> void:
 	var target_amp := clampf(speed * 0.2, 0.34, 0.68) if moving else 0.0
 	_amp = move_toward(_amp, target_amp, dt * 4.0)
 	if moving:
-		_phase += dt * (4.4 + speed * 1.85)
+		# One owner for the step timing: the rate follows the stride the legs can reach at this
+		# speed, so the feet do not slide on the ground when walking, running, sneaking or crawling.
+		var swing := clampf(speed * 0.2, 0.34, 0.68) * (1.0 + 0.45 * _run) * (1.0 - 0.60 * _sneak) * (1.0 - 0.75 * _carry)
+		var leg_w := _leg_len * _extra * scale.x
+		var stride := 4.0 * leg_w * maxf(sin(swing), 0.08)
+		stride = lerpf(stride, 1.4 * leg_w, _crawl)  # a crawl cycle covers less ground than a step
+		_phase += dt * clampf(TAU * speed / maxf(stride, 0.1), 3.0, 14.0)
 	_idle_t += dt
 
 	var sn := sin(_phase)
@@ -168,7 +176,7 @@ func animate(dt: float, speed := 0.0) -> void:
 
 	# how far the legs and arms swing
 	var leg_amp := amp * (1.0 + 0.45 * run) * (1.0 - 0.60 * sneak) * (1.0 - 0.75 * carry)
-	var arm_amp := amp * (0.55 + 0.70 * run) * (1.0 - 0.45 * sneak) * (1.0 - carry) * (1.0 - held)
+	var arm_amp := amp * (0.55 + 0.70 * run) * (1.0 - 0.45 * sneak) * (1.0 - carry) * (1.0 - held) * (1.0 + 1.0 * crawl)
 
 	# torso lean (radians, positive = forward)
 	var hips_pitch := 0.04 * amp + 0.10 * run * amp + 0.30 * sneak + 1.02 * crawl + 0.05 * carry + 0.22 * held

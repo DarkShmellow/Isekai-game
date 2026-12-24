@@ -367,7 +367,7 @@ func _build_mayor() -> void:
 	group.add_child(W.box(0.34, 1.5, 0.34, 0x9a9388, -11.0, 0.75, -24.2))
 	group.add_child(W.box(0.36, 0.44, 0.36, 0xffd27a, -11.0, 1.7, -24.2))
 	group.add_child(W.box(0.42, 0.1, 0.42, 0x3a3a3e, -11.0, 1.95, -24.2))
-	circles.append([-11.0, -24.2, 0.36, 0.0, 2.0])
+	circles.append([-11.0, -24.2, 0.24, 0.0, 2.0])
 
 func _build_booth() -> void:
 	# mayor station booth near the gate
@@ -380,7 +380,11 @@ func _build_booth() -> void:
 	g.add_child(W.box(1.7, 0.9, 0.5, 0x8a5a2b, 4, 0.45, -25.2))
 	g.add_child(W.box(1.9, 0.08, 0.7, 0x6b4423, 4, 0.94, -25.2))
 	g.add_child(W.box(0.5, 0.3, 0.08, 0xe8dcc0, 4, 1.5, -24.92))
-	boxes.append([Rect2(3.0, -25.55, 2.0, 0.7), 0.0, 2.7])
+	# the counter top blocks (player can jump on it); the four posts block on their own
+	boxes.append([Rect2(3.05, -25.55, 1.9, 0.7), 0.0, 0.98])
+	for px in [2.9, 5.1]:
+		for pz in [-24.7, -25.9]:
+			circles.append([px, pz, 0.14, 0.0, 2.5])
 
 func _build_gate() -> void:
 	var g := group
@@ -454,9 +458,16 @@ func _build_farms() -> void:
 		for rz in [-2.1, 2.1]:
 			g.add_child(W.box(6.2, 0.1, 0.08, 0x9a7a50, f.x, 0.65, f.z + rz))
 			g.add_child(W.box(6.2, 0.1, 0.08, 0x9a7a50, f.x, 0.35, f.z + rz))
+		# the fence around the field is solid (north, south, west, east)
+		boxes.append([Rect2(f.x - 3.15, f.z - 2.2, 6.3, 0.2), 0.0, 0.9])
+		boxes.append([Rect2(f.x - 3.15, f.z + 2.0, 6.3, 0.2), 0.0, 0.9])
+		boxes.append([Rect2(f.x - 3.2, f.z - 2.2, 0.2, 4.4), 0.0, 0.9])
+		boxes.append([Rect2(f.x + 3.0, f.z - 2.2, 0.2, 4.4), 0.0, 0.9])
 		# hay bales beside the field
 		g.add_child(W.cyl(0.45, 0.45, 0.9, 0xd9b85a, f.x + 3.7, 0.45, f.z + 1.4, 10))
 		g.add_child(W.cyl(0.45, 0.45, 0.9, 0xd9b85a, f.x + 3.7, 0.45, f.z + 0.3, 10))
+		circles.append([f.x + 3.7, f.z + 1.4, 0.45, 0.0, 0.9])
+		circles.append([f.x + 3.7, f.z + 0.3, 0.45, 0.0, 0.9])
 
 func _build_well() -> void:
 	var g := group
@@ -509,7 +520,7 @@ func _build_blacksmith() -> void:
 		for pz in [-1.2, 1.2]:
 			g.add_child(W.box(0.12, 2.5, 0.12, 0x6b4226, sx + px, 1.25, sz + pz))
 	g.add_child(W.box(4.0, 0.14, 3.0, 0x7a4a3a, sx, 2.55, sz))
-	boxes.append([Rect2(sx - 1.7, sz - 1.3, 1.6, 1.2), 0.0, 1.0])
+	boxes.append([Rect2(sx - 1.7, sz - 1.3, 1.6, 1.2), 0.0, 0.9])
 	circles.append([sx + 0.5, sz + 0.2, 0.42, 0.0, 0.9])
 	circles.append([sx + 1.4, sz - 0.6, 0.4, 0.0, 0.85])
 
@@ -590,7 +601,7 @@ func _build_street_props() -> void:
 	# crates and barrels near the market
 	for cr in [[-7.6, 0.4, 0.0], [-7.9, 0.4, 1.0], [7.7, 0.4, 0.2], [7.4, 0.4, 1.2]]:
 		g.add_child(W.box(0.7, 0.7, 0.7, 0x8a6a44, cr[0], cr[1], cr[2]))
-		circles.append([cr[0], cr[2], 0.45, 0.0, 0.7])
+		boxes.append([Rect2(cr[0] - 0.35, cr[2] - 0.35, 0.7, 0.7), 0.0, 0.75])
 	g.add_child(W.cyl(0.38, 0.34, 0.85, 0x7a5231, 7.8, 0.42, -1.0, 12))
 	g.add_child(W.cyl(0.38, 0.34, 0.85, 0x7a5231, -7.9, 0.42, -1.2, 12))
 	circles.append([7.8, -1.0, 0.42, 0.0, 0.85])
@@ -632,6 +643,7 @@ func _build_trees() -> void:
 			continue  # mayor's house
 		var pine := r.randf() < 0.45
 		g.add_child(W.cyl(0.22, 0.34, 2.4, 0x6b4a2a, tx, 1.2, tz, 6))
+		circles.append([tx, tz, 0.3, 0.0, 2.4])
 		var leaf_col: int = leaf_colors[r.randi() % leaf_colors.size()]
 		if pine:
 			var leaf := W.cone(1.5, 3.2, leaf_col, tx, 4.0, tz, 7)
