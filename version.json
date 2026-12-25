@@ -1,9 +1,9 @@
 {
-  "version": 7,
+  "version": 8,
   "date": "2026-12-25",
-  "commit": "5f03b2e4b31c89d970a2a9062f470a6c3a3d9cd9",
-  "note": "New idle, walk and run animations. Boys walk and run with the Universal Animation Library clips. Girls walk with an anime catwalk style and run with the library run. Standing still now plays an idle animation, so the arms hang down and move softly.",
-  "pck": "updates/v7.pck",
-  "pck_sha256": "4a55eecc5940d7b67fdba523da2ca67aac77b0aac6c7ac615aa2fc1e25e661d7",
-  "pck_size": 251912
+  "commit": "d4927aea12327e58e9c38278a252b84af1ca812c",
+  "note": "Walking is slower now. The adult walk goes from 3.1 to 1.8 m/s and the kid walk goes from 2.5 to 1.6 m/s. The walk animation plays at a calmer speed and the feet slide less.",
+  "pck": "updates/v8.pck",
+  "pck_sha256": "19af28b5a96436619234e1da4a192b33a4fd3948789e1d925ec6b1e1213c89f1",
+  "pck_size": 251944
 }
