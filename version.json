@@ -1,9 +1,9 @@
 {
-  "version": 6,
-  "date": "2026-12-24",
-  "commit": "b2057ef8d9bc53b5e3d871db44196fb684b23200",
-  "note": "Arm pose fix: the hands now hang close to the body instead of sticking out. Walk swings the arms forward and back, run bends the elbows and pumps the arms, and carry and crawl reach forward as before.",
-  "pck": "updates/v6.pck",
-  "pck_sha256": "307fea2a779202225e194b0335938c63a8d700f2374f53a307d74a351b5cbb0e",
-  "pck_size": 189404
+  "version": 7,
+  "date": "2026-12-25",
+  "commit": "5f03b2e4b31c89d970a2a9062f470a6c3a3d9cd9",
+  "note": "New idle, walk and run animations. Boys walk and run with the Universal Animation Library clips. Girls walk with an anime catwalk style and run with the library run. Standing still now plays an idle animation, so the arms hang down and move softly.",
+  "pck": "updates/v7.pck",
+  "pck_sha256": "4a55eecc5940d7b67fdba523da2ca67aac77b0aac6c7ac615aa2fc1e25e661d7",
+  "pck_size": 251912
 }
