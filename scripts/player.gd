@@ -174,9 +174,9 @@ func update(dt: float, input: Dictionary, boxes: Array, circles: Array, ground_f
 	elif is_crawling:
 		speed = 1.15
 	elif st == "kid":
-		speed = 1.1 if sneak else (4.6 if shift else 2.5)
+		speed = 1.1 if sneak else (4.6 if shift else 1.6)
 	elif st == "adult":
-		speed = 1.3 if sneak else (5.4 if shift else 3.1)
+		speed = 1.3 if sneak else (5.4 if shift else 1.8)
 	else:
 		speed = 0.0
 
