@@ -11,10 +11,12 @@ signal landed
 @export var walk_speed := 2.2		# m/s, matches the walk clip speed
 @export var run_speed := 6.5		# m/s, matches the run clip speed
 @export var run_anim_fraction := 0.8	# show the run clip only near full run speed
-@export var acceleration := 26.0
-@export var air_acceleration := 7.0
-@export var deceleration := 32.0
-@export var turn_speed := 12.0
+@export var acceleration := 26.0		# ground: reach the wish speed fast (m/s per s)
+@export var deceleration := 32.0		# ground: stop fast when the stick is released
+@export var turn_speed := 12.0			# ground: body turns toward the move direction fast
+@export var air_acceleration := 6.0		# air: slow steering toward the wish velocity
+@export var air_deceleration := 2.0		# air: slow loss of momentum with no input
+@export var air_turn_speed := 4.0		# air: body turns toward a new direction slowly
 
 @export_group("Vertical")
 @export var jump_height := 1.5		# meters
@@ -77,10 +79,12 @@ func _physics_process(delta: float) -> void:
 	var max_speed := run_speed if want_run else walk_speed
 
 	# Horizontal motion: accelerate toward the wish velocity, or slow down when idle.
+	# Ground and air use separate rates. In the air the rate is low, so old momentum
+	# is kept and a direction change takes much longer (no instant midair reversal).
 	var horiz := Vector3(velocity.x, 0.0, velocity.z)
 	var rate := acceleration if on_floor else air_acceleration
 	if not moving:
-		rate = deceleration if on_floor else air_acceleration * 0.35
+		rate = deceleration if on_floor else air_deceleration
 	horiz = horiz.move_toward(wish * max_speed, rate * delta)
 	velocity.x = horiz.x
 	velocity.z = horiz.z
@@ -96,9 +100,10 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y -= gravity * delta
 
-	# Turn the body toward the move direction.
+	# Turn the body toward the move direction (slower in the air).
 	if moving:
-		facing_yaw = lerp_angle(facing_yaw, atan2(wish.x, wish.z), clampf(turn_speed * delta, 0.0, 1.0))
+		var ts := turn_speed if on_floor else air_turn_speed
+		facing_yaw = lerp_angle(facing_yaw, atan2(wish.x, wish.z), clampf(ts * delta, 0.0, 1.0))
 
 	var was_on_floor := on_floor
 	move_and_slide()

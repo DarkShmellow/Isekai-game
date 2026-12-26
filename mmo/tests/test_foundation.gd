@@ -246,9 +246,10 @@ func run() -> void:
 	tc.size = Vector2(1280, 720)
 	await proc_frames(2)
 	# GDScript lambdas copy captured values, so the counters live in a Dictionary.
-	var got := {"jumps": 0, "look": Vector2.ZERO}
+	var got := {"jumps": 0, "look": Vector2.ZERO, "interact": 0}
 	tc.look.connect(func(d: Vector2) -> void: got["look"] += d)
 	tc.jump.connect(func() -> void: got["jumps"] += 1)
+	tc.interact.connect(func() -> void: got["interact"] += 1)
 	var home := tc.stick_home()
 	var r := tc.stick_radius()
 
@@ -327,6 +328,75 @@ func run() -> void:
 	tr.pressed = false
 	root.push_input(tr, true)
 	check(not tc.run_toggled, "RUN button turns running off again")
+
+	# USE button (doors)
+	var tu := InputEventScreenTouch.new()
+	tu.index = 13
+	tu.position = tc.interact_center()
+	tu.pressed = true
+	root.push_input(tu, true)
+	check(got["interact"] == 1, "USE button emits interact once")
+	tu.pressed = false
+	root.push_input(tu, true)
+	check(tc.button_radius() < 80.0 and tc.size.x == 1280.0, "buttons stay a sane size (r=%.1f)" % tc.button_radius())
+
+	# ---------- H. airborne movement: low air control, kept momentum ----------
+	# (placed here so the stick section uses a clean input state)
+	player.teleport(world.get_spawn_position())
+	rig.yaw = 0.0
+	await frames(30)
+	Input.action_press("move_forward")
+	Input.action_press("run")
+	await frames(80)
+	near(player.horizontal_speed, player.run_speed, 0.4, "run speed before the air control check")
+	# ground: reverse at once. Forward at yaw 0 is -Z.
+	Input.action_release("move_forward")
+	Input.action_press("move_back")
+	await frames(12)
+	var ground_fwd := -player.velocity.z
+	check(ground_fwd < 2.5, "ground direction change is quick (only %.2f m/s forward left after 0.2 s)" % ground_fwd)
+	Input.action_release("move_back")
+	await frames(30)
+	check(player.is_on_floor(), "player is back on the floor before the jump test")
+	# air: run, jump, then reverse. The old momentum must carry on for a while.
+	player.teleport(world.get_spawn_position())
+	rig.yaw = 0.0
+	await frames(30)
+	Input.action_press("move_forward")
+	Input.action_press("run")
+	await frames(80)
+	var jev3 := InputEventAction.new()
+	jev3.action = "jump"
+	jev3.pressed = true
+	root.push_input(jev3, true)
+	await physics_frame
+	check(player.state == &"air", "jump starts for the air control check")
+	Input.action_release("move_forward")
+	Input.action_press("move_back")
+	await frames(12)
+	var air_fwd := -player.velocity.z
+	check(player.state == &"air", "still airborne 0.2 s after the jump")
+	check(air_fwd > 3.0, "air keeps most of the forward momentum (%.2f m/s forward left)" % air_fwd)
+	check(air_fwd > ground_fwd + 2.0, "air direction change is slower than ground (air %.2f vs ground %.2f forward left)" % [air_fwd, ground_fwd])
+	check(player.velocity.z < 0.0, "player cannot instantly reverse direction in midair")
+	# keep holding back until landing: some control is possible, then ground speed returns
+	var air_more := -player.velocity.z
+	var air_frames := 0
+	for i in 90:
+		await physics_frame
+		air_frames += 1
+		if player.is_on_floor():
+			break
+		air_more = -player.velocity.z
+	check(player.is_on_floor(), "player lands after the air control check (%d frames in air)" % air_frames)
+	check(air_more < air_fwd - 0.5, "the player still has some control in the air (%.2f -> %.2f m/s forward left)" % [air_fwd, air_more])
+	await frames(30)
+	check(player.velocity.z > 1.0 and player.horizontal_speed > 2.0, "landing restores normal ground movement (%.2f m/s)" % player.horizontal_speed)
+	Input.action_release("move_back")
+	Input.action_release("run")
+	await frames(30)
+	check(player.air_acceleration < player.acceleration * 0.5 and player.air_deceleration < player.deceleration * 0.5, "separate ground and air rates (ground %.0f/%.0f, air %.0f/%.0f)" % [player.acceleration, player.deceleration, player.air_acceleration, player.air_deceleration])
+	check(player.state == &"idle", "idle again after the air control check")
 
 	# ---------- D. joystick direction (up = forward) and fixed speeds ----------
 	# Stick axes in intent space: x = right, y = forward (up on the screen).
@@ -582,7 +652,7 @@ func run() -> void:
 		"res://scenes/village/blacksmith.tscn", "res://scenes/village/market_stall.tscn",
 		"res://scenes/village/farm_plot.tscn", "res://scenes/village/fence.tscn",
 		"res://scenes/village/barrel.tscn", "res://scenes/village/cart.tscn",
-		"res://scenes/village/bench.tscn",
+		"res://scenes/village/bench.tscn", "res://scenes/village/door.tscn",
 	]
 	var scenes_ok := true
 	for sp in scene_paths:
@@ -644,7 +714,7 @@ func run() -> void:
 			clear_ok = false
 	check(clear_ok, "no trees or rocks inside the village clearing")
 	# named markers for later NPC systems
-	var marker_names := ["spawn", "plaza", "well", "house_1_door", "house_1_inside", "market_1", "blacksmith_door", "farm_gate"]
+	var marker_names := ["spawn", "plaza", "well", "house_1_door", "house_1_inside", "house_1_door_hinge", "market_1", "blacksmith_door", "farm_gate"]
 	var markers_ok := true
 	for mn in marker_names:
 		if not village.has_marker(mn):
@@ -658,22 +728,127 @@ func run() -> void:
 	check(player.is_on_floor(), "player is on the ground at the village spawn")
 	check(Vector2(player.global_position.x - village.position.x, player.global_position.z - village.position.z).length() < 2.0, "player spawns in the village center")
 
-	# enter and leave house_1 through the real doorway
+	# ---------- farm scarecrow: middle of the field, between the crop rows, no collision ----------
+	var farm: VillageFarmPlot = village.farm_plot
+	var sc_local := farm.scarecrow_local_pos()
+	check(absf(sc_local.x) < 0.2 and absf(sc_local.z) < 0.2, "scarecrow stands in the middle of the farm (local %s)" % sc_local)
+	var row_step := farm.plot_depth / float(farm.rows)
+	var min_row := 99.0
+	for ri in farm.rows:
+		var rz := -farm.plot_depth * 0.5 + row_step * (ri + 0.5)
+		min_row = minf(min_row, absf(sc_local.z - rz))
+	check(absf(min_row - row_step * 0.5) < 0.12, "scarecrow sits between the crop rows (%.2f m from the nearest row centre, row step %.2f)" % [min_row, row_step])
+	var qsc := PhysicsRayQueryParameters3D.create(farm.to_global(sc_local + Vector3(2.0, 1.2, 0.0)), farm.to_global(sc_local + Vector3(-2.0, 1.2, 0.0)))
+	qsc.exclude = [terrain_rid, player.get_rid()]
+	var hsc := pspace.intersect_ray(qsc)
+	check(hsc.is_empty(), "scarecrow does not block paths (no collision)")
+
+	# ---------- houses: bigger, furnished, different layouts ----------
+	var min_w := 99.0
+	var min_d := 99.0
+	var min_hh := 99.0
+	var min_house_meshes := 99999
+	var styles_seen := {}
+	for hh in village.houses:
+		min_w = minf(min_w, hh.width)
+		min_d = minf(min_d, hh.depth)
+		min_hh = minf(min_hh, hh.wall_height)
+		styles_seen[hh.interior_style] = true
+		var hm := 0
+		var hnodes: Array[Node] = [hh]
+		while not hnodes.is_empty():
+			var hn: Node = hnodes.pop_back()
+			if hn is MeshInstance3D:
+				hm += 1
+			for hc in hn.get_children():
+				hnodes.append(hc)
+		min_house_meshes = mini(min_house_meshes, hm)
+	check(min_w >= 6.0 and min_d >= 5.0 and min_hh >= 2.85, "all houses are bigger (min %.1f x %.1f m, height %.1f m)" % [min_w, min_d, min_hh])
+	check(min_house_meshes >= 80, "every house is furnished (min %d meshes per house)" % min_house_meshes)
+	check(styles_seen.size() == village.houses.size(), "each house has a different interior layout (%d layouts)" % styles_seen.size())
+	# no wall mesh or beam crosses any doorway opening (the old front beam bug)
+	var door_clear_ok := true
+	for hh in village.houses:
+		var hd2: float = hh.depth * 0.5
+		for ch in hh.get_children():
+			var mi := ch as MeshInstance3D
+			if mi == null or mi.mesh == null:
+				continue
+			var ab: AABB = mi.transform * mi.get_aabb()
+			var ob_z0 := ab.position.z
+			var ob_z1 := ab.position.z + ab.size.z
+			if ob_z1 < hd2 - 0.3 or ob_z0 > hd2 + 0.6:
+				continue
+			var ob_y0 := ab.position.y
+			var ob_y1 := ab.position.y + ab.size.y
+			if ob_y1 < 0.15 or ob_y0 > hh.door_height - 0.03:
+				continue
+			var ob_x0 := ab.position.x
+			var ob_x1 := ab.position.x + ab.size.x
+			if ob_x1 > -hh.door_width * 0.5 + 0.06 and ob_x0 < hh.door_width * 0.5 - 0.06:
+				door_clear_ok = false
+				print("  doorway obstruction in ", hh.name, ": mesh box ", ab)
+	check(door_clear_ok, "no wall mesh or beam crosses any house doorway opening")
+
+	# ---------- doors: every house has a hinged, interactive door ----------
+	var door_count := 0
+	var doors_ok := true
+	for hh in village.houses:
+		if hh.door != null and hh.door is VillageDoor and hh.door.is_inside_tree() and hh.door.is_in_group("interactable") and hh.door.is_in_group("doors"):
+			door_count += 1
+		else:
+			doors_ok = false
+	check(doors_ok and door_count == village.houses.size(), "every house has an interactive door in the interactable group (%d doors)" % door_count)
+
+	# house_1: closed door blocks, interact opens (hinge rotation), walk in and out, interact closes
 	var house: VillageHouse = village.houses[0]
 	var hw := house.width
 	var hd := house.depth
 	var in_dir := -house.global_transform.basis.z
 	var in_yaw := atan2(-in_dir.x, -in_dir.z)
+	var door1: VillageDoor = house.door
+	check(not door1.is_open, "house door starts closed")
+	var qd_closed := PhysicsRayQueryParameters3D.create(house.to_global(Vector3(0.0, 1.1, hd * 0.5 + 1.5)), house.to_global(Vector3(0.0, 1.1, hd * 0.5 - 0.6)))
+	qd_closed.exclude = [terrain_rid, player.get_rid()]
+	var hd_closed := pspace.intersect_ray(qd_closed)
+	check(not hd_closed.is_empty() and hd_closed.get("collider") == door1, "closed door leaf blocks the doorway (collision)")
+	# a closed door stops the player from walking in
 	player.teleport(house.door_outside() + Vector3(0.0, 0.1, 0.0))
 	rig.yaw = in_yaw
 	await frames(30)
+	Input.action_press("move_forward")
+	await frames(80)
+	Input.action_release("move_forward")
+	await frames(10)
+	var dlp := house.to_local(player.global_position)
+	check(dlp.z > hd * 0.5 + 0.2 and dlp.z < hd * 0.5 + 1.3, "closed door stops the player outside the house (local z %.2f, door at %.2f)" % [dlp.z, hd * 0.5 + 0.02])
+	# use the real key action near the door: it opens (hinge rotation)
+	var kint := InputEventAction.new()
+	kint.action = "interact"
+	kint.pressed = true
+	root.push_input(kint, true)
+	await frames(45)
+	check(door1.is_open, "pressing E/interact at the door opens it (target %s)" % str(game.get_interact_target().name if game.get_interact_target() != null else "none"))
+	check(absf(wrapf(door1.rotation.y, -PI, PI) - deg_to_rad(door1.open_angle_deg)) < 0.12, "door leaf turns on its hinge to the open angle (%.1f deg, want %.1f)" % [rad_to_deg(door1.rotation.y), door1.open_angle_deg])
+	var qd_open := PhysicsRayQueryParameters3D.create(house.to_global(Vector3(0.0, 1.1, hd * 0.5 + 1.5)), house.to_global(Vector3(0.0, 1.1, hd * 0.5 - 0.6)))
+	qd_open.exclude = [terrain_rid, player.get_rid()]
+	var hd_open := pspace.intersect_ray(qd_open)
+	check(hd_open.is_empty(), "open door leaves the doorway clear (ray passes through)")
+	var leaf_mid := door1.to_global(Vector3(door1.leaf_width * 0.5, 1.1, 0.0))
+	var leaf_n := door1.global_transform.basis.x.normalized()
+	var qleaf := PhysicsRayQueryParameters3D.create(leaf_mid + leaf_n * 0.8, leaf_mid - leaf_n * 0.1)
+	qleaf.exclude = [terrain_rid, player.get_rid()]
+	var hleaf := pspace.intersect_ray(qleaf)
+	check(not hleaf.is_empty() and hleaf.get("collider") == door1, "opened door leaf still has collision at its turned position")
+	# walk in through the open doorway
 	Input.action_press("move_forward")
 	await frames(95)
 	Input.action_release("move_forward")
 	await frames(10)
 	var hlp := house.to_local(player.global_position)
-	check(hlp.z < hd * 0.5 - 0.35 and hlp.z > -hd * 0.5 and absf(hlp.x) < 0.6, "player walks into the house through the doorway (local %s)" % hlp)
+	check(hlp.z < hd * 0.5 - 0.35 and hlp.z > -hd * 0.5 and absf(hlp.x) < 0.6, "player walks into the house through the open doorway (local %s)" % hlp)
 	check(player.is_on_floor() and absf(player.global_position.y - world.ground_height(player.global_position.x, player.global_position.z)) < 0.35, "player stands on the house floor")
+	# walk out again through the open doorway (no getting stuck on the open leaf)
 	rig.yaw = atan2(in_dir.x, in_dir.z)
 	await frames(20)
 	Input.action_press("move_forward")
@@ -682,9 +857,61 @@ func run() -> void:
 	await frames(20)
 	hlp = house.to_local(player.global_position)
 	check(hlp.z > hd * 0.5 + 0.6 and absf(hlp.x) < 0.8, "player walks out of the house again (local %s)" % hlp)
+	# press interact again: the door closes and blocks the doorway again
+	# real key event (E) through the normal input path, not the action name
+	var kint2 := InputEventKey.new()
+	kint2.physical_keycode = KEY_E
+	kint2.keycode = KEY_E
+	kint2.pressed = true
+	root.push_input(kint2, true)
+	await frames(45)
+	check(not door1.is_open, "pressing interact again closes the door")
+	check(absf(door1.rotation.y) < 0.05, "closed door leaf returns to the doorway (%.1f deg)" % rad_to_deg(door1.rotation.y))
+	var qd_shut := PhysicsRayQueryParameters3D.create(house.to_global(Vector3(0.0, 1.1, hd * 0.5 + 1.5)), house.to_global(Vector3(0.0, 1.1, hd * 0.5 - 0.6)))
+	qd_shut.exclude = [terrain_rid, player.get_rid()]
+	var hd_shut := pspace.intersect_ray(qd_shut)
+	check(not hd_shut.is_empty() and hd_shut.get("collider") == door1, "closed door blocks the doorway again")
+	# any caller (an NPC later) can use the same door API: interact(who), open/close, can_interact
+	var npc_open_res := door1.interact(null)
+	await frames(40)
+	var npc_ok := npc_open_res and door1.is_open and door1.can_interact(null)
+	door1.interact(house)
+	await frames(40)
+	check(npc_ok and not door1.is_open, "door API opens and closes for any caller (future NPC use)")
+
+	# every house: open the door, walk in, walk out (all 5 interiors have a clear lane)
+	var all_in_out := true
+	for hi in village.houses.size():
+		var hh: VillageHouse = village.houses[hi]
+		var h_in := -hh.global_transform.basis.z
+		var h_yaw := atan2(-h_in.x, -h_in.z)
+		hh.door.open_door()
+		player.teleport(hh.door_outside() + Vector3(0.0, 0.1, 0.0))
+		rig.yaw = h_yaw
+		await frames(30)
+		Input.action_press("move_forward")
+		await frames(110)
+		Input.action_release("move_forward")
+		await frames(10)
+		var lp_in := hh.to_local(player.global_position)
+		var ok_in := lp_in.z < hh.depth * 0.5 - 0.4 and lp_in.z > -hh.depth * 0.5 + 0.3 and absf(lp_in.x) < 0.7
+		rig.yaw = atan2(h_in.x, h_in.z)
+		await frames(20)
+		Input.action_press("move_forward")
+		await frames(120)
+		Input.action_release("move_forward")
+		await frames(20)
+		var lp_out := hh.to_local(player.global_position)
+		var ok_out := lp_out.z > hh.depth * 0.5 + 0.6 and absf(lp_out.x) < 0.9
+		if not (ok_in and ok_out):
+			all_in_out = false
+			print("  house walk problem: ", hh.name, " style=", hh.interior_style, " in=", lp_in, " out=", lp_out)
+		hh.door.close_door()
+		await frames(35)
+	check(all_in_out, "player enters and exits all %d houses through the open doors" % village.houses.size())
 
 	# a solid wall part of the same house blocks the player
-	var wall_local := Vector3(hw * 0.5 - 0.55, 0.0, hd + 1.3)
+	var wall_local := Vector3(hw * 0.5 - 0.55, 0.0, hd * 0.5 + 1.0)
 	player.teleport(house.to_global(wall_local) + Vector3(0.0, 0.1, 0.0))
 	rig.yaw = in_yaw
 	await frames(30)
@@ -792,6 +1019,27 @@ func run() -> void:
 	qsm2.exclude = [terrain_rid, player.get_rid()]
 	var hsm2 := pspace.intersect_ray(qsm2)
 	check(hsm2.is_empty(), "blacksmith front is open (no wall across the entrance)")
+	# blacksmith interior details (weapon rack, tool board, material shelf, coal, ingots, crates)
+	var smith_meshes := 0
+	var smith_shapes := 0
+	var smith_nodes: Array[Node] = [smith]
+	while not smith_nodes.is_empty():
+		var sn: Node = smith_nodes.pop_back()
+		if sn is MeshInstance3D:
+			smith_meshes += 1
+		elif sn is CollisionShape3D:
+			smith_shapes += 1
+		for sc in sn.get_children():
+			smith_nodes.append(sc)
+	check(smith_meshes >= 100 and smith_shapes >= 20, "blacksmith interior is detailed (meshes=%d shapes=%d)" % [smith_meshes, smith_shapes])
+	# weapon rack on the right side has collision; the walk-in lane (x around 0) stays open
+	var qrack := PhysicsRayQueryParameters3D.create(smith.to_global(Vector3(smith.width * 0.5 - 0.42, 1.0, 4.0)), smith.to_global(Vector3(smith.width * 0.5 - 0.42, 1.0, 0.0)))
+	qrack.exclude = [terrain_rid, player.get_rid()]
+	var hrack := pspace.intersect_ray(qrack)
+	var rack_z := -99.0
+	if not hrack.is_empty() and hrack.get("collider") == smith:
+		rack_z = smith.to_local(hrack["position"] as Vector3).z
+	check(rack_z > 1.0 and rack_z < 1.9, "blacksmith weapon rack sits on the right and has collision (z %.2f)" % rack_z)
 
 	# walking on uneven ground outside the village
 	var spot := Vector2.ZERO
@@ -847,8 +1095,9 @@ func run() -> void:
 	check(best_clear > 1.0, "clear test path through the woodland (%.1f m from props)" % best_clear)
 
 	# camera pulls in near a wall (small room / narrow space)
-	player.teleport(house.to_global(Vector3(0.0, 0.0, -hd + 0.55)) + Vector3(0.0, 0.1, 0.0))
-	rig.yaw = atan2(in_dir.x, in_dir.z)
+	player.teleport(house.to_global(Vector3(0.0, 0.0, -1.2)) + Vector3(0.0, 0.1, 0.0))
+	var out_face := house.global_transform.basis.z.normalized()
+	rig.yaw = atan2(-out_face.x, -out_face.z)
 	await frames(30)
 	await proc_frames(5)
 	await frames(15)

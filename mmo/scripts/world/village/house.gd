@@ -1,14 +1,18 @@
 class_name VillageHouse
 extends StaticBody3D
-# A small medieval timber-frame house. Built in code from exported sizes and colours,
-# so the same scene can make small houses, a big inn, and later more buildings.
-# The front wall (+Z) has a real door opening: the player and NPCs can walk in.
-# Every wall piece, roof slab and solid prop has a collision shape of the same size.
+# A medieval timber-frame house. Built in code from exported sizes and colours,
+# so the same scene makes small homes, a farmhouse and a big inn.
+# The front wall (+Z) has a real door opening with a hinged door (VillageDoor) that
+# the player can open and close. Every wall piece, roof slab and solid furniture item
+# has a collision shape of the same size.
+# interior_style picks one of five furniture layouts so houses look different.
 
-@export var width := 5.6
-@export var depth := 4.6
-@export var wall_height := 2.8
-@export var roof_height := 1.6
+const DOOR_SCENE := preload("res://scenes/village/door.tscn")
+
+@export var width := 6.6
+@export var depth := 5.4
+@export var wall_height := 3.0
+@export var roof_height := 1.7
 @export var door_width := 1.4
 @export var door_height := 2.2
 @export var wall_color := Color(0.90, 0.85, 0.74)
@@ -17,21 +21,25 @@ extends StaticBody3D
 @export var stone_color := Color(0.56, 0.55, 0.52)
 @export var floor_color := Color(0.50, 0.37, 0.24)
 @export var with_chimney := true
-@export var with_table := true
+@export_enum("Cottage", "Farmhouse", "Tradesman", "Inn", "SmallHome") var interior_style := 0
 
 const WALL_T := 0.25
 const BASE_H := 0.6
 const BASE_T := 0.33
-const ROOF_OVERHANG := 0.45
+const ROOF_OVERHANG := 0.48
 const ROOF_T := 0.16
 const EAVE_DROP := 0.15
 const GLASS := Color(0.24, 0.33, 0.42)
+const FLOOR_TOP := 0.06
+
+var door: VillageDoor
 
 func _ready() -> void:
 	_build_walls()
 	_build_trim()
 	_build_roof()
 	_build_inside()
+	_build_door()
 
 # World point 1 m in front of the door: where a visitor stands.
 func door_outside() -> Vector3:
@@ -39,6 +47,17 @@ func door_outside() -> Vector3:
 
 func inside_center() -> Vector3:
 	return to_global(Vector3(0.0, 0.0, 0.0))
+
+func _build_door() -> void:
+	door = DOOR_SCENE.instantiate() as VillageDoor
+	door.name = "Door"
+	door.leaf_width = door_width - 0.04
+	door.leaf_height = door_height - 0.02
+	door.wood_color = trim_color.lightened(0.14)
+	door.wood_dark = trim_color
+	add_child(door)
+	# hinge sits on the left edge of the opening (seen from outside), in the wall plane
+	door.position = Vector3(-door.leaf_width * 0.5, 0.0, depth * 0.5 + 0.02)
 
 func _build_walls() -> void:
 	var hw := width * 0.5
@@ -66,16 +85,25 @@ func _build_trim() -> void:
 	var hw := width * 0.5
 	var hd := depth * 0.5
 	var out := WALL_T * 0.5 + 0.03
+	var beam_h := 0.13
 	# corner posts (visual)
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
 			VillageUtil.box(self, Vector3(0.2, wall_height, 0.2), Vector3(sx * hw, wall_height * 0.5, sz * hd), trim_color)
-	# horizontal timber beams on the outside of the walls (visual)
+	# horizontal timber beams on the outside of the walls (visual).
+	# The front beam at mid height is SPLIT around the doorway, so nothing crosses the opening.
 	for y in [1.25, wall_height - 0.1]:
-		VillageUtil.box(self, Vector3(width + 0.24, 0.15, 0.07), Vector3(0.0, y, hd + out), trim_color)
-		VillageUtil.box(self, Vector3(width + 0.24, 0.15, 0.07), Vector3(0.0, y, -hd - out), trim_color)
-		VillageUtil.box(self, Vector3(0.07, 0.15, depth + 0.24), Vector3(hw + out, y, 0.0), trim_color)
-		VillageUtil.box(self, Vector3(0.07, 0.15, depth + 0.24), Vector3(-hw - out, y, 0.0), trim_color)
+		VillageUtil.box(self, Vector3(width + 0.24, beam_h, 0.07), Vector3(0.0, y, -hd - out), trim_color)
+		VillageUtil.box(self, Vector3(0.07, beam_h, depth + 0.24), Vector3(hw + out, y, 0.0), trim_color)
+		VillageUtil.box(self, Vector3(0.07, beam_h, depth + 0.24), Vector3(-hw - out, y, 0.0), trim_color)
+	# top front beam runs above the door (y = 2.9 or more, door top = 2.2), so it is safe
+	VillageUtil.box(self, Vector3(width + 0.24, beam_h, 0.07), Vector3(0.0, wall_height - 0.1, hd + out), trim_color)
+	# lower front beam: left and right of the doorway only
+	var seg := (width - door_width) * 0.5
+	if seg > 0.2:
+		for s in [-1.0, 1.0]:
+			var bx: float = s * (door_width * 0.5 + seg * 0.5)
+			VillageUtil.box(self, Vector3(seg + 0.12, beam_h, 0.07), Vector3(bx + s * 0.06, 1.25, hd + out), trim_color)
 	# door frame (visual only: the opening stays clear)
 	for s in [-1.0, 1.0]:
 		VillageUtil.box(self, Vector3(0.15, door_height + 0.1, 0.13), Vector3(s * (door_width * 0.5 + 0.075), (door_height + 0.1) * 0.5, hd + out), trim_color)
@@ -83,7 +111,6 @@ func _build_trim() -> void:
 	# door step stone (flat visual, no collision)
 	VillageUtil.box(self, Vector3(door_width + 0.5, 0.05, 0.7), Vector3(0.0, 0.025, hd + 0.45), stone_color)
 	# windows (visual, in front of the wall collider)
-	var seg := (width - door_width) * 0.5
 	if seg >= 1.4:
 		for s in [-1.0, 1.0]:
 			_window(Vector3(s * (door_width * 0.5 + seg * 0.5), 1.75, hd + out), Vector3(0.8, 0.8, 0.06))
@@ -134,15 +161,93 @@ func _build_roof() -> void:
 		VillageUtil.box(self, Vector3(0.76, 0.14, 0.76), Vector3(cx, cy + ch * 0.5 + 0.05, cz), Color(0.40, 0.39, 0.38))
 
 func _build_inside() -> void:
-	var inside_w := width - WALL_T * 2.0 - 0.04
-	var inside_d := depth - WALL_T * 2.0 - 0.04
+	var inside_w := width - WALL_T - 0.04
+	var inside_d := depth - WALL_T - 0.04
 	# wood floor, flat visual only (the player walks on the terrain collider)
-	VillageUtil.box(self, Vector3(inside_w, 0.06, inside_d), Vector3(0.0, 0.03, 0.0), floor_color)
-	if with_table:
-		var tx := -width * 0.5 + 1.2
-		var tz := -depth * 0.5 + 0.7
-		VillageUtil.box(self, Vector3(1.1, 0.1, 0.65), Vector3(tx, 0.8, tz), trim_color.lightened(0.12))
-		for sx in [-1.0, 1.0]:
-			for sz in [-1.0, 1.0]:
-				VillageUtil.box(self, Vector3(0.1, 0.75, 0.1), Vector3(tx + sx * 0.46, 0.375, tz + sz * 0.25), trim_color)
-		VillageUtil.collider_box(self, Vector3(1.1, 0.85, 0.65), Vector3(tx, 0.425, tz))
+	VillageUtil.box(self, Vector3(inside_w, FLOOR_TOP, inside_d), Vector3(0.0, FLOOR_TOP * 0.5, 0.0), floor_color)
+	_furnish()
+
+func _furnish() -> void:
+	var ix := width * 0.5 - WALL_T * 0.5	# inner face of the side walls
+	var iz := depth * 0.5 - WALL_T * 0.5	# inner face of the front / back walls
+	var fy := FLOOR_TOP
+	var rugs: Array[Color] = [VillageFurniture.RUG_RED, VillageFurniture.RUG_BLUE, VillageFurniture.RUG_GREEN, VillageFurniture.RUG_RED, VillageFurniture.RUG_BLUE]
+	var blankets: Array[Color] = [Color(0.50, 0.24, 0.20), Color(0.26, 0.36, 0.50), Color(0.32, 0.42, 0.26), Color(0.62, 0.48, 0.20), Color(0.46, 0.34, 0.48)]
+	var style := clampi(interior_style, 0, 4)
+	var rug_col := rugs[style]
+	var blanket := blankets[style]
+	# The middle lane from the door (x around 0) is kept clear in every style, and the
+	# left-front corner stays free for the inward-swinging door leaf.
+	match style:
+		0:
+			# Cottage: bed back-left, hearth back-right, table on the right.
+			VillageFurniture.bed(self, Vector3(-ix + 0.56, fy, -iz + 1.0), 0.0, blanket)
+			VillageFurniture.shelf(self, Vector3(-ix + 1.25, 1.85, -iz), 0.0, 11)
+			VillageFurniture.hearth(self, Vector3(ix - 0.72, fy, -iz + 0.42), 0.0)
+			VillageFurniture.table(self, Vector3(ix - 0.88, fy, 0.35), 0.0, 2, 3)
+			VillageFurniture.cabinet(self, Vector3(-0.1, fy, -iz + 0.24), 0.0)
+			VillageFurniture.rug(self, Vector3(0.0, 0.075, 0.45), 0.0, rug_col)
+			VillageFurniture.lantern(self, Vector3(ix, 1.95, 1.5), -90.0)
+			VillageFurniture.sack(self, Vector3(-ix + 0.45, fy, 0.2), 20.0)
+			VillageFurniture.stool(self, Vector3(-ix + 1.85, fy, 1.15), 0.0)
+			VillageFurniture.woodpile(self, Vector3(-ix + 0.35, fy, -iz + 2.35), 0.0)
+			VillageFurniture.herbs(self, Vector3(ix - 1.05, 1.75, -iz + 0.85), 0.0)
+		1:
+			# Farmhouse: bed back-right, hearth back-left, table on the left.
+			VillageFurniture.bed(self, Vector3(ix - 0.56, fy, -iz + 1.0), 0.0, blanket)
+			VillageFurniture.shelf(self, Vector3(ix - 1.25, 1.85, -iz), 0.0, 15)
+			VillageFurniture.hearth(self, Vector3(-ix + 0.72, fy, -iz + 0.42), 0.0)
+			VillageFurniture.table(self, Vector3(-ix + 0.88, fy, 0.35), 0.0, 2, 5)
+			VillageFurniture.cabinet(self, Vector3(0.1, fy, -iz + 0.24), 0.0)
+			VillageFurniture.rug(self, Vector3(0.0, 0.075, 0.45), 0.0, rug_col)
+			VillageFurniture.lantern(self, Vector3(-ix, 1.95, 1.5), 90.0)
+			VillageFurniture.sack(self, Vector3(ix - 0.45, fy, 0.25), -15.0)
+			VillageFurniture.stool(self, Vector3(ix - 1.8, fy, 1.2), 0.0)
+			VillageFurniture.woodpile(self, Vector3(ix - 0.45, fy, -iz + 2.35), 0.0)
+			VillageFurniture.herbs(self, Vector3(-ix + 1.1, 1.75, -iz + 0.85), 0.0)
+		2:
+			# Tradesman: bed back-left, work table and shelf on the right, hearth on the right wall.
+			VillageFurniture.bed(self, Vector3(-ix + 0.56, fy, -iz + 1.0), 0.0, blanket)
+			VillageFurniture.hearth(self, Vector3(ix - 0.42, fy, -0.55), -90.0)
+			VillageFurniture.cabinet(self, Vector3(ix - 0.24, fy, -iz + 0.85), -90.0)
+			VillageFurniture.table(self, Vector3(ix - 0.88, fy, 1.4), 0.0, 1, 8)
+			VillageFurniture.stool(self, Vector3(-ix + 2.15, fy, -0.15), 0.0)
+			VillageFurniture.shelf(self, Vector3(ix, 1.75, 1.4), -90.0, 23)
+			VillageFurniture.lantern(self, Vector3(ix, 1.95, 2.2), -90.0)
+			VillageFurniture.rug(self, Vector3(0.0, 0.075, 0.55), 0.0, rug_col)
+			VillageFurniture.sack(self, Vector3(-ix + 0.45, fy, 0.55), 10.0)
+			VillageFurniture.woodpile(self, Vector3(0.2, fy, -iz + 0.24), 0.0)
+			VillageFurniture.herbs(self, Vector3(ix, 1.75, -iz + 1.45), -90.0)
+		3:
+			# Inn: two beds, two tables, hearth at the back, cabinets, barrels and crates.
+			VillageFurniture.bed(self, Vector3(-ix + 0.56, fy, -iz + 1.0), 0.0, blanket, "BedA")
+			VillageFurniture.bed(self, Vector3(ix - 0.56, fy, -iz + 1.0), 0.0, blanket.lightened(0.2), "BedB")
+			VillageFurniture.hearth(self, Vector3(0.0, fy, -iz + 0.42), 0.0)
+			VillageFurniture.cabinet(self, Vector3(-ix + 0.24, fy, -0.3), 90.0)
+			VillageFurniture.cabinet(self, Vector3(ix - 0.24, fy, -0.3), -90.0)
+			VillageFurniture.shelf(self, Vector3(0.0, 1.65, -iz), 0.0, 17)
+			VillageFurniture.shelf(self, Vector3(-2.2, 1.85, -iz), 0.0, 19)
+			VillageFurniture.shelf(self, Vector3(2.2, 1.85, -iz), 0.0, 21)
+			VillageFurniture.table(self, Vector3(-2.1, fy, 0.55), 0.0, 4, 12, "TableLeft")
+			VillageFurniture.table(self, Vector3(2.15, fy, 0.65), 90.0, 2, 14, "TableRight")
+			VillageFurniture.lantern(self, Vector3(ix, 1.95, 1.6), -90.0)
+			VillageFurniture.lantern(self, Vector3(-ix, 1.95, 1.6), 90.0)
+			VillageFurniture.rug(self, Vector3(0.0, 0.075, 0.35), 0.0, rug_col)
+			VillageFurniture.rug(self, Vector3(0.0, 0.075, 1.95), 0.0, rug_col.darkened(0.08), "RugDoor")
+			VillageFurniture.barrel(self, Vector3(-ix + 0.55, fy, 2.4), "BarrelA")
+			VillageFurniture.barrel(self, Vector3(ix - 0.55, fy, 2.4), "BarrelB")
+			VillageFurniture.crate(self, Vector3(1.45, fy, -iz + 0.36), 6.0, 0.6, "CrateA")
+			VillageFurniture.sack(self, Vector3(-3.6, fy, -0.95), 25.0)
+			VillageFurniture.herbs(self, Vector3(0.0, 1.5, -iz + 0.2), 0.0)
+		_:
+			# Small home: bed back-right, hearth back-left, table on the left, cabinet on the right wall.
+			VillageFurniture.bed(self, Vector3(ix - 0.56, fy, -iz + 1.0), 0.0, blanket)
+			VillageFurniture.hearth(self, Vector3(-ix + 0.72, fy, -iz + 0.42), 0.0)
+			VillageFurniture.table(self, Vector3(-ix + 0.88, fy, 0.35), 0.0, 2, 7)
+			VillageFurniture.cabinet(self, Vector3(ix - 0.24, fy, 0.4), -90.0)
+			VillageFurniture.shelf(self, Vector3(ix, 1.75, -iz + 1.1), -90.0, 31)
+			VillageFurniture.rug(self, Vector3(0.0, 0.075, 0.4), 0.0, rug_col)
+			VillageFurniture.lantern(self, Vector3(-ix, 1.95, 2.0), 90.0)
+			VillageFurniture.woodpile(self, Vector3(0.15, fy, -iz + 0.24), 0.0)
+			VillageFurniture.sack(self, Vector3(ix - 0.5, fy, 1.55), 15.0)
+			VillageFurniture.herbs(self, Vector3(-0.75, 1.75, -iz + 0.45), 0.0)

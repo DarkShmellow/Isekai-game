@@ -26,6 +26,7 @@ func _ready() -> void:
 	_build_roof()
 	_build_forge()
 	_build_working_area()
+	_build_details()
 
 func _build_shell() -> void:
 	var hw := width * 0.5
@@ -109,3 +110,27 @@ func _build_working_area() -> void:
 	# quench trough near the anvil
 	VillageUtil.box(self, Vector3(0.95, 0.45, 0.55), Vector3(hw - 1.35, 0.225, 0.95), trim_color, true)
 	VillageUtil.box(self, Vector3(0.8, 0.04, 0.4), Vector3(hw - 1.35, 0.455, 0.95), Color(0.15, 0.34, 0.48))
+
+# Workshop details: weapon rack, tool board, material shelf, coal, ingots, crates,
+# barrel and sacks. The middle lane from the open front stays clear for walking.
+func _build_details() -> void:
+	var hw := width * 0.5
+	var hd := depth * 0.5
+	var fy := 0.06
+	# floor-standing weapon rack on the right side near the front
+	VillageFurniture.weapon_rack_floor(self, Vector3(hw - 0.42, fy, 1.1), -90.0)
+	# wall tool board on the right wall
+	VillageFurniture.tool_board(self, Vector3(hw - 0.15, 1.5, -0.5), -90.0)
+	# material shelf on the back wall (ingots and stock), below the tool rack
+	VillageFurniture.material_shelf(self, Vector3(0.0, 1.2, -hd + WALL_T * 0.5 + 0.02), 0.0)
+	# coal heap beside the forge
+	VillageFurniture.coal_pile(self, Vector3(-0.5, fy, -hd + 0.5), 0.0)
+	# crates (one stacked), barrel and sacks on the left side near the front
+	VillageFurniture.crate(self, Vector3(-2.45, fy, 1.35), 8.0, 0.62, "CrateA")
+	VillageFurniture.crate(self, Vector3(-2.47, fy + 0.62 * 0.88, 1.35), -10.0, 0.42, "CrateB")
+	VillageFurniture.barrel(self, Vector3(-1.8, fy, 2.1), "BarrelA")
+	VillageFurniture.sack(self, Vector3(0.3, fy, -hd + 0.45), 15.0)
+	VillageFurniture.sack(self, Vector3(-1.15, fy, 0.4), -20.0, 0.9)
+	# metal bars on the workbench
+	VillageFurniture.ingot_stack(self, Vector3(2.05, 0.91, -hd + 0.75), 0.0, VillageFurniture.IRON_LIGHT)
+	VillageFurniture.ingot_stack(self, Vector3(1.3, 0.91, -hd + 0.88), 0.0, VillageFurniture.COPPER, "CopperIngots")

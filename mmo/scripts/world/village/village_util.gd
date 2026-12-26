@@ -56,9 +56,7 @@ static func collider_box(parent: Node3D, size: Vector3, pos: Vector3, rot_deg :=
 	var shape := BoxShape3D.new()
 	shape.size = size
 	cs.shape = shape
-	cs.position = pos
-	cs.rotation_degrees = rot_deg
-	parent.add_child(cs)
+	_attach(parent, cs, pos, rot_deg)
 	return cs
 
 static func collider_cylinder(parent: Node3D, radius: float, height: float, pos: Vector3, rot_deg := Vector3.ZERO) -> CollisionShape3D:
@@ -67,7 +65,21 @@ static func collider_cylinder(parent: Node3D, radius: float, height: float, pos:
 	shape.radius = radius
 	shape.height = height
 	cs.shape = shape
-	cs.position = pos
-	cs.rotation_degrees = rot_deg
-	parent.add_child(cs)
+	_attach(parent, cs, pos, rot_deg)
 	return cs
+
+# A CollisionShape3D only works on the physics body itself (a direct child of the
+# StaticBody3D / AnimatableBody3D). Furniture is built under a rotated pivot Node3D,
+# so the shape is attached to the nearest body with the pivot transform folded in.
+static func _attach(parent: Node3D, cs: CollisionShape3D, pos: Vector3, rot_deg: Vector3) -> void:
+	var local_xf := Transform3D(Basis.from_euler(rot_deg * (PI / 180.0)), pos)
+	var body: Node = parent
+	while body != null and not (body is CollisionObject3D):
+		body = body.get_parent()
+	if body == null or body == parent or not parent.is_inside_tree() or not (body as Node3D).is_inside_tree():
+		cs.transform = local_xf
+		parent.add_child(cs)
+		return
+	var rel: Transform3D = (body as Node3D).global_transform.affine_inverse() * parent.global_transform * local_xf
+	body.add_child(cs)
+	cs.transform = rel

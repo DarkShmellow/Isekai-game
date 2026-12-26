@@ -2,21 +2,24 @@ class_name TouchControls
 extends Control
 # On-screen controls for phones, drawn in code (no textures):
 #   left stick  = move     drag elsewhere = turn the camera
-#   JUMP button = jump     RUN button = toggle walk / run
+#   JUMP button = jump     RUN button = toggle walk / run     USE button = door / use
 # Every finger (touch index) is tracked on its own, so several fingers work together.
 
 signal look(delta: Vector2)
 signal jump
+signal interact
 
 const MOUSE_ID := 100000	# mouse acts as one extra finger, for testing touch mode on a PC
 
 var move := Vector2.ZERO	# stick output, length 0..1
 var run_toggled := false
+var interact_active := false	# true when a door or other usable thing is in reach
 
 var _stick_touch := -1
 var _look_touch := -1
 var _jump_touch := -1
 var _run_touch := -1
+var _interact_touch := -1
 var _look_last := Vector2.ZERO
 
 func _ready() -> void:
@@ -39,6 +42,10 @@ func jump_center() -> Vector2:
 func run_center() -> Vector2:
 	var r := button_radius()
 	return jump_center() + Vector2(-r * 2.7, -r * 0.55)
+
+func interact_center() -> Vector2:
+	var r := button_radius()
+	return jump_center() + Vector2(0.0, -r * 2.8)
 
 func _input(event: InputEvent) -> void:
 	if not visible or not is_visible_in_tree():
@@ -64,7 +71,7 @@ func _input(event: InputEvent) -> void:
 		_drag(MOUSE_ID, mm.position, mm.relative)
 
 func _press(index: int, pos: Vector2) -> void:
-	if _stick_touch == index or _look_touch == index or _jump_touch == index or _run_touch == index:
+	if _stick_touch == index or _look_touch == index or _jump_touch == index or _run_touch == index or _interact_touch == index:
 		return
 	if _stick_touch < 0 and pos.distance_to(stick_home()) <= stick_radius() * 1.5:
 		# the stick stays with the first finger that grabbed it
@@ -77,6 +84,10 @@ func _press(index: int, pos: Vector2) -> void:
 	elif pos.distance_to(run_center()) <= button_radius() * 1.25:
 		_run_touch = index
 		run_toggled = not run_toggled
+		queue_redraw()
+	elif pos.distance_to(interact_center()) <= button_radius() * 1.25:
+		_interact_touch = index
+		interact.emit()
 		queue_redraw()
 	else:
 		_look_touch = index
@@ -110,6 +121,9 @@ func _release(index: int) -> void:
 		queue_redraw()
 	elif index == _run_touch:
 		_run_touch = -1
+		queue_redraw()
+	elif index == _interact_touch:
+		_interact_touch = -1
 		queue_redraw()
 	if get_viewport() != null:
 		get_viewport().set_input_as_handled()
@@ -145,6 +159,17 @@ func _draw() -> void:
 	draw_circle(rc, br, run_col)
 	draw_arc(rc, br, 0.0, TAU, 40, Color(1, 1, 1, 0.65), 3.0, true)
 	_draw_label(font, "RUN", rc, 20)
+	# USE button (above JUMP). Bright when a door is near, dim otherwise.
+	var uc := interact_center()
+	var use_a := 0.18
+	if _interact_touch >= 0:
+		use_a = 0.42
+	elif interact_active:
+		use_a = 0.34
+	var use_col := Color(0.95, 0.80, 0.35, 0.60) if interact_active else Color(1, 1, 1, use_a)
+	draw_circle(uc, br, use_col)
+	draw_arc(uc, br, 0.0, TAU, 40, Color(1, 1, 1, 0.65 if interact_active else 0.4), 3.0, true)
+	_draw_label(font, "USE", uc, 20)
 
 func _draw_label(font: Font, text: String, center: Vector2, font_size: int) -> void:
 	if font == null:

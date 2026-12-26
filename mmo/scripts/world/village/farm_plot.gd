@@ -33,7 +33,13 @@ func _ready() -> void:
 				c = CABBAGE if i % 3 != 0 else CABBAGE_DARK
 			var h := rng.randf_range(0.38, 0.56) if wheat else rng.randf_range(0.26, 0.36)
 			VillageUtil.cyl(self, 0.17 if wheat else 0.2, h, Vector3(x, 0.12 + h * 0.5, z + rng.randf_range(-0.08, 0.08)), c, false, Vector3.ZERO, 0.0, 0.0, 5)
-	_scarecrow(Vector3(-plot_width * 0.5 + 1.2, 0.0, 0.0))
+	_scarecrow(SCARECROW_POS)
+
+# Middle of the field, in the gap between the two centre crop rows (z = 0 is the row gap).
+const SCARECROW_POS := Vector3(0.0, 0.0, 0.0)
+
+func scarecrow_local_pos() -> Vector3:
+	return SCARECROW_POS
 
 func _scarecrow(pos: Vector3) -> void:
 	var wood := Color(0.40, 0.28, 0.17)

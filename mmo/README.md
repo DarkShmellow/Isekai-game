@@ -3,9 +3,12 @@
 Godot 4.8 project for the online 3D isekai fantasy MMORPG.
 Milestone 1: one island you can walk, run and jump around in third person, on PC and on a phone.
 Milestone 2 (Village Prototype 001): a small medieval fantasy village on a level pad in the
-middle of the island: 5 enterable houses, plaza with well and benches, 3 market stalls,
-an open blacksmith workshop, a fenced farm field, dirt roads and paths, barrels, carts and
-fences, with woodland and hills around it. See `docs/VILLAGE.md`.
+middle of the island: 5 enterable furnished houses with hinged doors, plaza with well and
+benches, 3 market stalls, an open blacksmith workshop, a fenced farm field, dirt roads and
+paths, barrels, carts and fences, with woodland and hills around it. See `docs/VILLAGE.md`.
+Milestone 2.5 (Village_Prototype_001_Polished): bigger furnished houses with 5 layouts,
+interactive doors, fixed doorway beam, centred scarecrow, detailed blacksmith interior and
+momentum-based air control.
 
 The old single-player game "Another World" lives in `../godot` and is not changed by this project.
 
@@ -23,8 +26,9 @@ godot --headless --path . --script res://tests/test_foundation.gd
 
 ## Controls
 
-- PC: WASD or arrows move, Shift run, Space jump, mouse looks, mouse wheel zooms, Esc frees the mouse (click to capture again).
-- Phone: left stick moves (push it up to go forward, where the camera looks), drag anywhere else to turn the camera, RUN toggles walk / run, JUMP jumps.
+- PC: WASD or arrows move, Shift run, Space jump, E or F opens / closes a door, mouse looks, mouse wheel zooms, Esc frees the mouse (click to capture again).
+- Phone: left stick moves (push it up to go forward, where the camera looks), drag anywhere else to turn the camera, RUN toggles walk / run, JUMP jumps, USE opens / closes a door.
+- Air movement: the ground is responsive. In the air the control is low, so a jump keeps most of the momentum and changing direction takes much longer. Landing restores normal ground control.
 - Movement speed is fixed: RUN on = run speed, RUN off = walk speed. The stick gives a direction only, so a small tilt near the center still walks at full walk speed.
 - The run clip shows only near full run speed; when the speed drops a bit during a hard turn, the walk clip shows instead.
 
@@ -32,13 +36,13 @@ godot --headless --path . --script res://tests/test_foundation.gd
 
 - `main.tscn` — root scene: World, Player, PlayerInput, UI. Only `scripts/core/game.gd` connects all of them.
 - `scripts/world/` — `world.gd` (sky, sun, fog, water, spawn, village), `terrain.gd` (island heightmap mesh + collision, level village pad, dirt roads), `prop_scatter.gd` (trees and rocks outside the village clearing; tree collision is only the trunk, rock collision is a small convex hull from the rock shape), `village_layout.gd` (one shared plan: flat radius, clearing, roads).
-- `scripts/world/village/` + `scenes/village/` — reusable village scenes: house, well, blacksmith, market stall, farm plot, fence, barrel, cart, bench; `village.gd` places them from the plan and saves named location markers for future NPCs.
+- `scripts/world/village/` + `scenes/village/` — reusable village scenes: house, door, well, blacksmith, market stall, farm plot, fence, barrel, cart, bench; `village_furniture.gd` builds the shared interior furniture; `village.gd` places everything from the plan and saves named location markers for future NPCs.
 - `scripts/player/` — `player.gd` (movement simulation), `player_avatar.gd` (anime character visual + jump states), `camera_rig.gd` (third-person camera).
 - `scripts/core/player_input.gd` — keyboard, mouse and touch intent.
 - `scripts/ui/touch_controls.gd` — on-screen stick and buttons.
 - `scripts/character/` — `mazat_char.gd`, copied from Another World: anime character with real idle / walk / run clips (`anim/loco.res`, Quaternius Universal Animation Library, CC0). The jump poses (takeoff, airborne, landing) are made in code because the model has no jump clip.
 - `scripts/core/updater.gd` — in-game updater; `scripts/core/boot.gd` + `boot.tscn` — entry scene; `version.json` — latest version for the updater.
-- `tests/test_foundation.gd` — headless checks (139 checks: scene, world, movement, every joystick direction, camera-relative movement, fixed speeds, jump poses, prop collisions, village layout, house entry/exit, wall blocking, object collisions, open blacksmith, uneven terrain walk, camera near walls, mesh/shape budget).
+- `tests/test_foundation.gd` — headless checks (176 checks: scene, world, movement, every joystick direction, camera-relative movement, fixed speeds, air control, jump poses, prop collisions, village layout, bigger furnished houses, doorway geometry, doors open/close and collision, house entry/exit for all 5 houses, wall blocking, object collisions, detailed blacksmith, scarecrow, uneven terrain walk, camera near walls, mesh/shape budget). Run with `--fixed-fps 60` for a quick run.
 - `tools/render_map.gd` — dev tool that draws a top-down map picture (works headless). Add a second argument (for example `42`) for a zoomed village picture.
 - `docs/world_map_preview.png` — whole island picture; `docs/village_map_preview.png` — village picture; `docs/VILLAGE.md` — village structure, expansion notes and limits.
 - `DEVLOG.md` — what is done, what is unfinished, what is next.

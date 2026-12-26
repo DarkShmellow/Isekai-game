@@ -19,32 +19,71 @@ mmo/
   scripts/world/village_layout.gd     ONE plan file: village size, clearing, plaza, road list
   scripts/world/village/village.gd    places every reusable scene from the plan; saves named markers
   scripts/world/village/village_util.gd  shared materials; box/cylinder + exact collision helpers
-  scripts/world/village/house.gd      reusable house (walls, gable roof, chimney, door opening, table)
+  scripts/world/village/village_furniture.gd  shared furniture builders for house and workshop interiors
+  scripts/world/village/house.gd      reusable house (walls, gable roof, chimney, doorway, hinged door, 5 furniture layouts)
+  scripts/world/village/door.gd       reusable hinged door (open/close, hinge animation, collision follows leaf)
   scripts/world/village/well.gd       reuseable well (stone ring, posts, roof, rope)
-  scripts/world/village/blacksmith.gd open-front workshop (forge, chimney, anvil, workbench, trough)
+  scripts/world/village/blacksmith.gd open-front workshop (forge, chimney, anvil, workbench, trough, weapon rack, tools, ingots, crates, coal)
   scripts/world/village/market_stall.gd stall with counter, awning and goods
-  scripts/world/village/farm_plot.gd  crop rows and scarecrow (visual, walk over it)
+  scripts/world/village/farm_plot.gd  crop rows and centred scarecrow (visual, walk over it)
   scripts/world/village/fence.gd      one 2 m fence segment
   scripts/world/village/barrel.gd     barrel
   scripts/world/village/cart.gd       cart with wheels and handles
   scripts/world/village/bench.gd      plaza bench
-  scenes/village/*.tscn               small reusable scenes (one per script above)
+  scenes/village/*.tscn               small reusable scenes (one per script above, plus door.tscn)
 ```
 
 ## What is in the village
 
-- **5 houses** (one is a bigger inn) with timber-frame fronts, stone bases, gable roofs,
-  chimneys, windows and an open doorway. The player can walk in and out of each house.
+- **5 houses** (sizes 6.2 x 5.2 m up to the 9.4 x 6.8 m inn), each with a different
+  interior layout: bed, table and chairs, storage cabinet, wall shelf, stone cooking
+  hearth with cauldron, rug, glowing wall lantern, woodpile, sacks and small items.
+  The middle lane from the door is kept clear for the player and future NPCs.
+  Every house has a hinged **door** that opens and closes (see below).
 - **Central plaza** with a **well**, two **benches** and **3 market stalls**.
 - **Blacksmith workshop** with an open front, glowing forge, chimney, anvil, workbench and
-  quench trough. The player can walk in.
-- **Farm field** (fenced, 15 x 10 m, gate on the west side) with six crop rows and a scarecrow.
+  quench trough, plus a weapon rack, wall tool board, material shelf with ingots, coal
+  heap, crates, barrel and sacks. The player can walk in.
+- **Farm field** (fenced, 15 x 10 m, gate on the west side) with six crop rows and a
+  scarecrow in the middle of the field, between the two centre crop rows (no collision).
 - **Dirt roads and paths** from the plaza to the north, south, east and west, plus a path to
   every door and to the farm gate. Roads are painted into the terrain colours, so no
   extra meshes are drawn.
 - **Props**: 5 barrels, 2 carts, 23 fence segments.
 - **Woodland** outside the clearing: 120 trees and 55 rocks, placed with the old rules
   (away from water, steep slopes, each other, and the village clearing of 42 m).
+
+## Doors and interaction
+
+- `scenes/village/door.tscn` + `scripts/world/village/door.gd` is the reusable door.
+  The node origin is the hinge. `open_door()`, `close_door()`, `toggle()`, `interact(who)`,
+  `can_interact(who)`, `is_open`, `center_global()` and the signal `state_changed(is_open)`
+  are the public API. A house adds its door in `house.gd` (`house.door`).
+- The leaf is an `AnimatableBody3D`. It turns on its hinge over 0.5 s to 100 degrees.
+  The collision shape is part of the leaf, so it turns with the leaf: closed blocks the
+  doorway, open leaves the doorway clear.
+- **Player use:** near a door (within 2.2 m of the leaf centre), press **E** or **F** on PC,
+  or the on-screen **USE** button on a phone. `Game._update_target()` finds the nearest
+  node in the group `interactable` (doors, and later chests, NPCs, signs). The USE button
+  is bright when a door is near.
+- **Future NPC use (not built yet):** any node can call `door.interact(who)`, or
+  `open_door()` / `close_door()` directly. No NPC AI code exists yet.
+
+## Air movement
+
+`player.gd` has separate ground and air values:
+
+| Value | Ground | Air |
+|---|---|---|
+| acceleration toward wish speed | `acceleration` 26 m/s² | `air_acceleration` 6 m/s² |
+| slow down with no input | `deceleration` 32 m/s² | `air_deceleration` 2 m/s² |
+| body turn (`turn_speed`) | 12 | `air_turn_speed` 4 |
+
+Because air acceleration is low, a jump keeps most of the old momentum and a direction
+change takes much longer: after 0.2 s of holding the opposite direction at run speed, the
+player still moves 1.3 m/s forward on the ground, but 5.3 m/s forward in the air (test
+numbers). The player can never reverse in midair. Landing switches back to the ground
+rates on the next physics step. Speed limits are unchanged (fixed walk 2.2 m/s, run 6.5 m/s).
 
 ## Ground and terrain
 
@@ -84,8 +123,10 @@ milestone), but the next milestone can look them up by name:
 | `road_north`, `road_south` | points on the main roads |
 
 Other things already friendly to NPCs: wide paths (dirt, no colliders), doors 1.4 m wide and
-2.2 m high, open floor inside every house, and no colliders on crops (NPCs can cut across
-the field). Furniture is small and pushed to the corners, so a person can walk around it.
+2.2 m high, open floor inside every house, no colliders on crops (NPCs can cut across
+the field), and a clear lane from every door. Furniture is against the walls, so a person
+can walk around it; every house also has a `house_N_door_hinge` marker. Doors are in the
+groups `interactable` and `doors`.
 
 ## Collision
 
@@ -98,12 +139,34 @@ Every solid building part has a collision shape of the same size as its visible 
 - trees: trunk cylinder only (leaves are soft); rocks: convex hull from the rock shape;
 - terrain: trimesh of the visible ground mesh.
 
+Furniture colliders are attached to the building body (with the furniture rotation folded
+in), because a `CollisionShape3D` only works on the physics body itself. Beds, tables,
+chairs, cabinets, hearths, stools, crates, sacks, barrels and the blacksmith racks have one
+simple box (or cylinder) collider each. Small decorations and wall shelves have none.
+
 Visual-only parts (timber beams, windows, door frames, steps, floors, crops, scarecrow,
-goods, sacks, rope, river of water discs, gable triangles) have no collision.
+rugs, lanterns, wall shelves, rope, gable triangles) have no collision. Inside lights are
+emissive lantern / ember meshes only: no extra real lights, to stay cheap on phones.
 
 ## Checks run (headless, no phone here)
 
-`tests/test_foundation.gd`: **139 passed, 0 failed**, exit 0. New village checks:
+`tests/test_foundation.gd`: **176 passed, 0 failed**, exit 0 (`--fixed-fps 60`, about 4 s).
+Village checks from the first milestone (1–12 above) still pass, with these changes and
+new checks:
+
+- scarecrow is in the middle of the farm, between the crop rows, and has no collision;
+- all houses are bigger, each has its own furniture layout, min 132 meshes per house;
+- no wall mesh or beam crosses any doorway opening (geometry box check, the old beam bug);
+- every house has a door in the `interactable` group; closed door blocks by ray and stops
+  the player, E/interact opens it (hinge turns 100 degrees), doorway clear by ray, open
+  leaf keeps collision, player walks in and out, interact closes it and it blocks again;
+  door API works for any caller; all 5 houses: open door, walk in, walk out;
+- blacksmith is detailed (109 meshes, 23 shapes); weapon rack collides at the right side.
+- air control: ground reversal leaves 1.30 m/s forward after 0.2 s, air leaves 5.30 m/s;
+  player cannot reverse in midair; still steers in the air (5.30 -> 2.10 m/s); landing
+  restores run speed; ground and air rates are separate.
+
+Old village checks:
 
 1. village node in the world; all 9 reusable scenes exist; 5 houses, 3 stalls, well,
    blacksmith, farm, 23 fences, 5 barrels, 2 carts, 2 benches;
@@ -119,7 +182,8 @@ goods, sacks, rope, river of water discs, gable triangles) have no collision.
    cart bed top/side, stall awning height and counter side, blacksmith back wall and open front;
 10. player walks over uneven ground outside the village; height changes; stays on the ground;
 11. camera pulls in near a wall inside a house and does not sit inside the wall;
-12. rough mobile budget: 1118 meshes, 408 collision shapes in the whole world.
+12. rough mobile budget: 1695 meshes, 461 collision shapes in the whole world (budget
+   1700 / 900; before this polish: 1118 / 408).
 
 Smoke run `--headless --fixed-fps 60 --quit-after 240`: exit 0, `ISEKAI_READY` printed,
 no script errors.
@@ -131,8 +195,10 @@ no script errors.
   top-down CPU map picture was checked. Please look at it on a phone or PC.
 - **Not measured on a real phone.** The mesh/shape count is a rough budget proxy only.
   No real FPS, memory or heat measurement yet.
-- Doors have no door leaves (open doorways only); windows are solid.
-- No furniture besides a table, no interior lights, no NPCs, no signs, no names.
+- Doors are used by the player only; NPC door use is prepared (API + groups) but no NPC
+  AI exists yet.
+- Interior lights are glowing meshes (emissive), not real lights. Windows are solid.
+- No NPCs, no signs, no names, no crafting at the blacksmith.
 - The village ground is flat inside the circle by design. Small terrain relief inside the
   village could be added later with a path/collider-safe design.
 - Roads are colour-only (no gravel mesh or footprint decals); at 2 m terrain cells the road

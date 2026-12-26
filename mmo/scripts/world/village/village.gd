@@ -30,14 +30,15 @@ const STALL_COLORS: Array[Color] = [
 	Color(0.66, 0.22, 0.18), Color(0.84, 0.78, 0.62), Color(0.28, 0.48, 0.31),
 ]
 
-# Houses: pos = local center, yaw = degrees, size = (width, depth), wall/roof = palette index.
+# Houses: pos = local center, yaw = degrees, size = (width, depth), wall/roof = palette index,
+# style = interior layout (0 cottage, 1 farmhouse, 2 tradesman, 3 inn, 4 small home).
 # The door is on the local +Z side; yaw turns it toward the plaza or the nearest road.
 const HOUSE_PLAN := [
-	{"id": "house_1", "pos": Vector2(-15.0, -8.0), "yaw": 90.0, "size": Vector2(5.6, 4.6), "height": 2.8, "wall": 0, "roof": 0, "chimney": true},
-	{"id": "house_2", "pos": Vector2(-15.0, 7.0), "yaw": 100.0, "size": Vector2(5.4, 4.4), "height": 2.8, "wall": 1, "roof": 1, "chimney": true},
-	{"id": "house_3", "pos": Vector2(14.0, -11.0), "yaw": -55.0, "size": Vector2(5.6, 4.6), "height": 2.8, "wall": 2, "roof": 2, "chimney": false},
-	{"id": "house_4", "pos": Vector2(17.0, 8.0), "yaw": -90.0, "size": Vector2(7.6, 5.6), "height": 3.1, "wall": 3, "roof": 3, "chimney": true},
-	{"id": "house_5", "pos": Vector2(-6.0, -19.0), "yaw": 0.0, "size": Vector2(4.8, 4.2), "height": 2.7, "wall": 4, "roof": 4, "chimney": false},
+	{"id": "house_1", "pos": Vector2(-15.0, -8.0), "yaw": 90.0, "size": Vector2(7.2, 5.8), "height": 3.0, "wall": 0, "roof": 0, "chimney": true, "style": 0},
+	{"id": "house_2", "pos": Vector2(-15.0, 7.0), "yaw": 100.0, "size": Vector2(6.8, 5.6), "height": 3.0, "wall": 1, "roof": 1, "chimney": true, "style": 1},
+	{"id": "house_3", "pos": Vector2(14.0, -11.0), "yaw": -55.0, "size": Vector2(7.0, 5.8), "height": 3.0, "wall": 2, "roof": 2, "chimney": false, "style": 2},
+	{"id": "house_4", "pos": Vector2(17.0, 8.0), "yaw": -90.0, "size": Vector2(9.4, 6.8), "height": 3.3, "wall": 3, "roof": 3, "chimney": true, "style": 3},
+	{"id": "house_5", "pos": Vector2(-6.0, -19.0), "yaw": 0.0, "size": Vector2(6.2, 5.2), "height": 2.9, "wall": 4, "roof": 4, "chimney": false, "style": 4},
 ]
 const STALL_PLAN := [
 	{"id": "market_1", "pos": Vector2(-5.2, -5.2), "yaw": 45.0, "cloth": 0},
@@ -54,7 +55,7 @@ const BENCH_PLAN := [
 	{"pos": Vector2(3.8, 4.4), "yaw": -139.0},
 ]
 const BARREL_POS: Array[Vector2] = [
-	Vector2(-3.6, -7.8), Vector2(-8.2, 1.7), Vector2(13.1, 9.0),
+	Vector2(-3.6, -7.8), Vector2(-8.2, 1.7), Vector2(12.95, 10.6),
 	Vector2(-4.4, 12.7), Vector2(1.0, 11.6),
 ]
 const CART_PLAN := [
@@ -117,6 +118,7 @@ func _build_houses() -> void:
 		house.wall_color = WALL_COLORS[int(h["wall"])]
 		house.roof_color = ROOF_COLORS[int(h["roof"])]
 		house.with_chimney = bool(h["chimney"])
+		house.interior_style = int(h["style"])
 		_add(house, pos, "house")
 		houses.append(house)
 
@@ -198,6 +200,8 @@ func _record_markers() -> void:
 		var id_name := "house_%d" % (i + 1)
 		markers[id_name + "_door"] = h.door_outside()
 		markers[id_name + "_inside"] = h.inside_center()
+		if h.door != null:
+			markers[id_name + "_door_hinge"] = h.door.global_position
 	for i in market_stalls.size():
 		var s := market_stalls[i]
 		markers["market_%d" % (i + 1)] = s.to_global(Vector3(0.0, 0.0, 1.35))

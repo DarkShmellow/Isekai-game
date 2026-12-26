@@ -1,9 +1,9 @@
 {
-  "version": 3,
+  "version": 4,
   "date": "2026-12-26",
-  "commit": "Village_Prototype_001",
-  "note": "Village Prototype 001: first village with 5 enterable houses, plaza, well, 3 market stalls, open blacksmith, fenced farm, dirt roads, barrels, carts, benches and fences, with hills and woodland around it.",
-  "pck": "updates/v3.pck",
-  "pck_sha256": "a473bb7e0a1dc293e53fa4b056fb82b13545525c38422a14bfb9aa9ceb0401db",
-  "pck_size": 167072
+  "commit": "Village_Prototype_001_Polished",
+  "note": "Village Prototype 001 Polished: centred scarecrow, clean doorways, bigger furnished houses (5 layouts), interactive hinged doors (E/F or USE), detailed blacksmith interior, momentum-based air control.",
+  "pck": "updates/v4.pck",
+  "pck_sha256": "acf2358692a1d9b69eea51eef299d47484e74eccd5715006b5d18601aabbc33e",
+  "pck_size": 191660
 }

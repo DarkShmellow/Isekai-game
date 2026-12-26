@@ -147,3 +147,68 @@ island, inside natural hills, rocks and woodland. No city, no NPCs, no new gamep
 - Roads are colour only (soft 2 m edges); no gravel mesh.
 - No NavMesh/avoidance yet; markers and wide paths are prepared for NPCs only.
 - No city, no NPCs, no economy, no combat, no saving, no multiplayer yet (not part of this milestone).
+
+## Milestone 2.5 — Village_Prototype_001_Polished (26 Dec 2026) — DONE (headless checks pass)
+
+Goal: fix the first-village problems found in the playtest: scarecrow place, doorway line,
+small empty houses, no doors, plain blacksmith interior, and air movement.
+
+### Changed / created
+
+- `scripts/world/village/farm_plot.gd`: scarecrow moved to the middle of the field (local
+  (0, 0, 0)), in the gap between the two centre crop rows; no collision.
+- `scripts/world/village/house.gd`: the lower front timber beam was one box across the
+  whole front wall at y = 1.25, straight through the doorway. It is now split into a left
+  and a right piece around the opening (real geometry fix). Houses are bigger (6.2 x 5.2 m
+  to the 9.4 x 6.8 m inn), taller walls, and each has one of 5 furniture layouts
+  (`interior_style`: cottage, farmhouse, tradesman, inn, small home).
+- `scripts/world/village/village_furniture.gd` (new): shared furniture builders: bed, table
+  with 1/2/4 chairs and tableware, chair, cabinet, wall shelf, hanging herbs, stone hearth
+  with cauldron and fire glow, woodpile, rug, wall lantern (emissive), crate, sack, stool,
+  barrel, wall and floor weapon racks, tool board, ingot stack, material shelf, coal pile,
+  anvil. Big items get one box or cylinder collider; small decorations have none.
+- `scripts/world/village/door.gd` + `scenes/village/door.tscn` (new): reusable hinged door
+  (AnimatableBody3D). `interact(who)`, `open_door()`, `close_door()`, `toggle()`,
+  `can_interact(who)`, `is_open`, `center_global()`, signal `state_changed(is_open)`.
+  Leaf turns 100 degrees around its hinge in 0.5 s; its collider turns with the leaf.
+  Group `interactable` (and `doors`). Every house adds one in `house.gd` (`house.door`).
+- `scripts/world/village/village_util.gd`: collider helpers now attach the shape to the
+  nearest physics body with the pivot transform folded in. Before this, shapes created under
+  a rotated furniture pivot Node3D were not registered with the body at all.
+- `scripts/world/village/village.gd`: new house sizes, styles, barrel moved off the inn door
+  path, door hinge markers `house_N_door_hinge`.
+- `scripts/world/village_layout.gd`: paths to the houses updated for the new door positions.
+- `scripts/world/village/blacksmith.gd`: added floor weapon rack, wall tool board, material
+  shelf, coal pile, two crates (one stacked), barrel, two sacks, two ingot stacks on the
+  workbench. Middle lane from the open front stays clear.
+- `scripts/player/player.gd`: separate ground and air movement values: ground
+  `acceleration` 26 / `deceleration` 32 / `turn_speed` 12; air `air_acceleration` 6 /
+  `air_deceleration` 2 / `air_turn_speed` 4. Air keeps momentum and cannot reverse at once.
+- `scripts/core/player_input.gd`, `scripts/ui/touch_controls.gd`, `scripts/core/game.gd`,
+  `project.godot`: new `interact` action (E / F), on-screen USE button, nearest-interactable
+  search (2.2 m, group `interactable`). Touch stick, look, RUN and JUMP unchanged.
+- `tests/test_foundation.gd`: 139 -> 176 checks (scarecrow, doorway geometry, bigger and
+  furnished houses, door open/close/collision, all 5 houses walk in/out, blacksmith
+  details, air control numbers, USE button, furniture collider ray checks).
+- `docs/VILLAGE.md`, `mmo/README.md`: updated structure, doors, air movement, checks, limits.
+
+### Checks run
+
+- `--import`: exit 0.
+- `tests/test_foundation.gd --fixed-fps 60`: 176 passed, 0 failed, exit 0 (about 4 s).
+  Report: houses=5 stalls=3 fences=23 barrels=5 carts=2 meshes=1695 shapes=461.
+  Air numbers: after 0.2 s reverse at run speed, ground leaves 1.30 m/s forward, air 5.30 m/s.
+- Smoke run `--headless --fixed-fps 60 --quit-after 240`: exit 0, `ISEKAI_READY`, no errors.
+- Map tool: zoomed village picture regenerated.
+- Patch v4 built with `tools/make_mmo_patch.sh 4`; `version.json` set to version 4.
+
+### Not verified / known issues
+
+- No GPU/display/phone here: the new houses, furniture, door look and blacksmith details
+  have NOT been seen in 3D. Nobody has tried the door animation, USE button or air control
+  on a screen or phone yet.
+- No real phone performance measurement. Mesh count went from 1118 to 1695 (budget 1700),
+  collision shapes from 408 to 461 (budget 900). No real FPS measurement.
+- Interior lights are emissive meshes (lantern, hearth, candle), not real lights.
+- NPC door use is prepared (API, groups, markers) but no NPC AI exists yet.
+- No city, no NPCs, no crafting, no saving, no multiplayer yet (not part of this milestone).

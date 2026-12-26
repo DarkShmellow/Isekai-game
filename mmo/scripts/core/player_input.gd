@@ -11,18 +11,23 @@ var touch: TouchControls
 var _look := Vector2.ZERO			# look delta in pixels, used once by the camera
 var _zoom := 0.0
 var _jump_latch := false
+var _interact_latch := false
 
 func bind_touch(controls: TouchControls) -> void:
 	touch = controls
 	controls.visible = true
 	controls.look.connect(_on_touch_look)
 	controls.jump.connect(_on_touch_jump)
+	controls.interact.connect(_on_touch_interact)
 
 func _on_touch_look(d: Vector2) -> void:
 	add_look(d)
 
 func _on_touch_jump() -> void:
 	_jump_latch = true
+
+func _on_touch_interact() -> void:
+	_interact_latch = true
 
 # Add a look delta in pixels (mouse movement or finger drag).
 func add_look(d: Vector2) -> void:
@@ -40,6 +45,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			_zoom -= 1.0
 	elif event.is_action_pressed("jump"):
 		_jump_latch = true
+	elif InputMap.has_action("interact") and event.is_action_pressed("interact"):
+		_interact_latch = true
+	elif event is InputEventKey and event.pressed and not event.echo:
+		# Direct key check, so the door key also works on an older APK base + patch,
+		# where the new "interact" action may not be in the project input map yet.
+		var key := event as InputEventKey
+		if key.physical_keycode == KEY_E or key.physical_keycode == KEY_F or key.keycode == KEY_E or key.keycode == KEY_F:
+			_interact_latch = true
 
 # Move direction in camera space: x = strafe right, y = forward. Length 0..1.
 # The touch stick gives a direction only: even a small tilt near the center walks at
@@ -63,6 +76,11 @@ func consume_jump() -> bool:
 	var j := _jump_latch
 	_jump_latch = false
 	return j
+
+func consume_interact() -> bool:
+	var i := _interact_latch
+	_interact_latch = false
+	return i
 
 func consume_look() -> Vector2:
 	var l := _look
