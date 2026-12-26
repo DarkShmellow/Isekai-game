@@ -1,13 +1,13 @@
 class_name PropScatter
 extends Node3D
-# Scatters simple low-poly trees and rocks on the dry, gentle parts of the terrain.
+# Scatters simple low-poly trees and rocks on the dry, gentle parts of the terrain,
+# outside the village clearing (VillageLayout.CLEAR_RADIUS around the spawn point).
 # Every prop is a StaticBody3D on layer 1, so the player and the camera collide with it.
 
 const TRUNK_COLOR := Color(0.42, 0.29, 0.18)
 const LEAF_COLORS: Array[Color] = [Color(0.22, 0.50, 0.26), Color(0.29, 0.57, 0.28), Color(0.19, 0.44, 0.25), Color(0.36, 0.60, 0.30)]
 const ROCK_COLORS: Array[Color] = [Color(0.50, 0.52, 0.54), Color(0.58, 0.57, 0.54), Color(0.44, 0.46, 0.49)]
 const MIN_GAP := 4.5		# meters between two props
-const SPAWN_CLEAR := 16.0	# no props inside this radius around the spawn point
 const MAX_TRIES := 40		# tries per prop before giving up
 
 # Tree foliage layers: [bottom radius, height, center y], multiplied by the tree scale.
@@ -16,7 +16,7 @@ const TREE_LAYERS := [[1.75, 2.2, 2.9], [1.35, 1.9, 4.1], [0.95, 1.6, 5.2]]
 var _mats: Dictionary = {}
 var _counter := 0
 
-func scatter(terrain: Terrain, trees: int, rocks: int, rng_seed: int) -> void:
+func scatter(terrain: Terrain, trees: int, rocks: int, rng_seed: int, clear_radius := VillageLayout.CLEAR_RADIUS) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = rng_seed
 	var placed: PackedVector2Array = []
@@ -25,7 +25,7 @@ func scatter(terrain: Terrain, trees: int, rocks: int, rng_seed: int) -> void:
 	while made < trees and tries < trees * MAX_TRIES:
 		tries += 1
 		var p := _random_point(rng, terrain.size * 0.5)
-		if not _is_good_spot(terrain, p, placed):
+		if not _is_good_spot(terrain, p, placed, clear_radius):
 			continue
 		placed.append(p)
 		_add_tree(p, terrain.height_at(p.x, p.y), rng)
@@ -35,7 +35,7 @@ func scatter(terrain: Terrain, trees: int, rocks: int, rng_seed: int) -> void:
 	while made < rocks and tries < rocks * MAX_TRIES:
 		tries += 1
 		var p := _random_point(rng, terrain.size * 0.5)
-		if not _is_good_spot(terrain, p, placed):
+		if not _is_good_spot(terrain, p, placed, clear_radius):
 			continue
 		placed.append(p)
 		_add_rock(p, terrain.height_at(p.x, p.y), rng)
@@ -46,13 +46,13 @@ func _random_point(rng: RandomNumberGenerator, half: float) -> Vector2:
 	var r := sqrt(rng.randf()) * half * 0.70
 	return Vector2(cos(a), sin(a)) * r
 
-func _is_good_spot(terrain: Terrain, p: Vector2, placed: PackedVector2Array) -> bool:
+func _is_good_spot(terrain: Terrain, p: Vector2, placed: PackedVector2Array, clear_radius: float) -> bool:
 	var h := terrain.height_at(p.x, p.y)
 	if h < terrain.sea_level + 1.4:
 		return false
 	if terrain.slope_at(p.x, p.y) > 0.55:
 		return false
-	if p.distance_to(terrain.spawn_point_xz()) < SPAWN_CLEAR:
+	if p.distance_to(terrain.spawn_point_xz()) < clear_radius:
 		return false
 	for q in placed:
 		if p.distance_to(q) < MIN_GAP:

@@ -1,18 +1,19 @@
 class_name World
 extends Node3D
-# The playable world: sky, sun, terrain island, water and scattered props.
+# The playable world: sky, sun, terrain island, water, scattered woodland and the village.
 # Everything is deterministic for a given world_seed, so the same seed gives the same map.
 
 @export var world_seed := 20261225
 @export var terrain_size := 256.0
 @export var terrain_cells := 128
-@export var tree_count := 70
-@export var rock_count := 45
+@export var tree_count := 120
+@export var rock_count := 55
 
 const WATER_LEVEL := 0.0
 
 var terrain: Terrain
 var props: PropScatter
+var village: Village
 var water: MeshInstance3D
 var sun: DirectionalLight3D
 var world_environment: WorldEnvironment
@@ -23,6 +24,7 @@ func _ready() -> void:
 	_build_terrain()
 	_build_water()
 	_build_props()
+	_build_village()
 
 func get_spawn_position() -> Vector3:
 	return terrain.spawn_position()
@@ -99,4 +101,10 @@ func _build_props() -> void:
 	props = PropScatter.new()
 	props.name = "Props"
 	add_child(props)
-	props.scatter(terrain, tree_count, rock_count, world_seed + 7)
+	props.scatter(terrain, tree_count, rock_count, world_seed + 7, VillageLayout.CLEAR_RADIUS)
+
+func _build_village() -> void:
+	village = Village.new()
+	village.name = "Village"
+	add_child(village)
+	village.build(terrain)

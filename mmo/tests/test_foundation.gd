@@ -1,5 +1,5 @@
 extends SceneTree
-# Headless foundation test for the Isekai MMO prototype (milestone 1).
+# Headless checks for the Isekai MMO prototype (milestone 1 + village prototype 001).
 # Run:  godot --headless --path . --script res://tests/test_foundation.gd
 # Exit code 0 = all checks passed, 1 = some check failed.
 
@@ -570,6 +570,312 @@ func run() -> void:
 				side_got = absf(((hits["position"] as Vector3) - rp).dot(rdir))
 			var side_want := 0.8 * 1.2 * rs
 			check(absf(side_got - side_want) < 0.12 * rs, "rock collision side matches the visible rock width (%.2f vs %.2f)" % [side_got, side_want])
+
+	# ---------- G. village prototype 001 ----------
+	var village: Village = world.village
+	check(village != null and village.get_parent() == world, "village node exists in the world")
+	if village == null:
+		finish()
+		return
+	var scene_paths := [
+		"res://scenes/village/house.tscn", "res://scenes/village/well.tscn",
+		"res://scenes/village/blacksmith.tscn", "res://scenes/village/market_stall.tscn",
+		"res://scenes/village/farm_plot.tscn", "res://scenes/village/fence.tscn",
+		"res://scenes/village/barrel.tscn", "res://scenes/village/cart.tscn",
+		"res://scenes/village/bench.tscn",
+	]
+	var scenes_ok := true
+	for sp in scene_paths:
+		if not ResourceLoader.exists(sp) or not (load(sp) is PackedScene):
+			scenes_ok = false
+			print("  missing village scene: ", sp)
+	check(scenes_ok, "reusable village scenes exist (%d)" % scene_paths.size())
+	check(village.houses.size() >= 4, "several houses (got %d)" % village.houses.size())
+	check(village.market_stalls.size() >= 3, "marketplace with stalls (got %d)" % village.market_stalls.size())
+	check(village.well != null, "central well landmark exists")
+	check(village.blacksmith != null, "blacksmith workshop exists")
+	check(village.farm_plot != null, "farm plot exists")
+	check(village.fences.size() >= 16, "farm fence segments (got %d)" % village.fences.size())
+	check(village.barrels.size() >= 4 and village.carts.size() >= 2 and village.benches.size() >= 2, "barrels, carts and benches placed")
+	# every village object stands on the terrain
+	var placed_ok := true
+	for child in village.get_children():
+		var vnode := child as Node3D
+		if vnode == null:
+			continue
+		var vgh := world.ground_height(vnode.global_position.x, vnode.global_position.z)
+		if absf(vnode.global_position.y - vgh) > 0.06:
+			placed_ok = false
+			print("  village object off ground: ", vnode.name, " y=", vnode.global_position.y, " ground=", vgh)
+	check(placed_ok, "every village object sits on the village ground")
+	# the village ground is level, the land around it still has hills
+	var flat_ok := true
+	for fp in [Vector2(-28, -10), Vector2(24, 14), Vector2(0, -28), Vector2(10, 20)]:
+		var fgh := world.ground_height(village.position.x + fp.x, village.position.z + fp.y)
+		if absf(fgh - spawn.y) > 0.2:
+			flat_ok = false
+	check(flat_ok, "village ground is level")
+	var hill_slope := 0.0
+	for ix in 40:
+		for iz in 40:
+			var hx := -64.0 + ix * 3.2
+			var hz := -64.0 + iz * 3.2
+			if Vector2(hx, hz).distance_to(Vector2(village.position.x, village.position.z)) < 52.0:
+				continue
+			if world.ground_height(hx, hz) < world.terrain.sea_level + 1.5:
+				continue
+			hill_slope = maxf(hill_slope, world.terrain.slope_at(hx, hz))
+	check(hill_slope > 0.15, "terrain outside the village still has hills (max slope %.2f)" % hill_slope)
+	# dirt roads and grassy ground both exist
+	var dirt_hits := 0
+	var grass_hits := 0
+	for dp in [Vector2(0, 12), Vector2(0, -20), Vector2(-12, -7), Vector2(0, 0)]:
+		if world.terrain.dirt_at(village.position.x + dp.x, village.position.z + dp.y) > 0.5:
+			dirt_hits += 1
+	for gp in [Vector2(-20, -14), Vector2(22, -16), Vector2(-22, 20), Vector2(24, 24)]:
+		if world.terrain.dirt_at(village.position.x + gp.x, village.position.z + gp.y) < 0.2:
+			grass_hits += 1
+	check(dirt_hits >= 3 and grass_hits >= 3, "dirt roads and grass areas are both present (dirt=%d grass=%d)" % [dirt_hits, grass_hits])
+	# no trees or rocks inside the village clearing
+	var clear_ok := true
+	for child in world.props.get_children():
+		var pp := child as Node3D
+		if pp != null and Vector2(pp.position.x - village.position.x, pp.position.z - village.position.z).length() < VillageLayout.CLEAR_RADIUS - 1.0:
+			clear_ok = false
+	check(clear_ok, "no trees or rocks inside the village clearing")
+	# named markers for later NPC systems
+	var marker_names := ["spawn", "plaza", "well", "house_1_door", "house_1_inside", "market_1", "blacksmith_door", "farm_gate"]
+	var markers_ok := true
+	for mn in marker_names:
+		if not village.has_marker(mn):
+			markers_ok = false
+	check(markers_ok, "named location markers exist for future NPCs")
+
+	# player spawns in the village center, on the ground, without being pushed
+	player.teleport(world.get_spawn_position())
+	rig.yaw = 0.0
+	await frames(40)
+	check(player.is_on_floor(), "player is on the ground at the village spawn")
+	check(Vector2(player.global_position.x - village.position.x, player.global_position.z - village.position.z).length() < 2.0, "player spawns in the village center")
+
+	# enter and leave house_1 through the real doorway
+	var house: VillageHouse = village.houses[0]
+	var hw := house.width
+	var hd := house.depth
+	var in_dir := -house.global_transform.basis.z
+	var in_yaw := atan2(-in_dir.x, -in_dir.z)
+	player.teleport(house.door_outside() + Vector3(0.0, 0.1, 0.0))
+	rig.yaw = in_yaw
+	await frames(30)
+	Input.action_press("move_forward")
+	await frames(95)
+	Input.action_release("move_forward")
+	await frames(10)
+	var hlp := house.to_local(player.global_position)
+	check(hlp.z < hd * 0.5 - 0.35 and hlp.z > -hd * 0.5 and absf(hlp.x) < 0.6, "player walks into the house through the doorway (local %s)" % hlp)
+	check(player.is_on_floor() and absf(player.global_position.y - world.ground_height(player.global_position.x, player.global_position.z)) < 0.35, "player stands on the house floor")
+	rig.yaw = atan2(in_dir.x, in_dir.z)
+	await frames(20)
+	Input.action_press("move_forward")
+	await frames(110)
+	Input.action_release("move_forward")
+	await frames(20)
+	hlp = house.to_local(player.global_position)
+	check(hlp.z > hd * 0.5 + 0.6 and absf(hlp.x) < 0.8, "player walks out of the house again (local %s)" % hlp)
+
+	# a solid wall part of the same house blocks the player
+	var wall_local := Vector3(hw * 0.5 - 0.55, 0.0, hd + 1.3)
+	player.teleport(house.to_global(wall_local) + Vector3(0.0, 0.1, 0.0))
+	rig.yaw = in_yaw
+	await frames(30)
+	Input.action_press("move_forward")
+	await frames(80)
+	Input.action_release("move_forward")
+	await frames(20)
+	var wlp := house.to_local(player.global_position)
+	check(wlp.z > hd * 0.5 + 0.3 and wlp.z < hd * 0.5 + 1.0, "house wall blocks the player (local z %.2f, wall at %.2f)" % [wlp.z, hd * 0.5 + 0.125])
+	check(absf(wlp.x - wall_local.x) < 0.5, "player does not slip sideways through the wall")
+
+	# blacksmith: open front lets the player in, the back wall stops the player
+	var smith: VillageBlacksmith = village.blacksmith
+	var s_in := -smith.global_transform.basis.z
+	player.teleport(smith.to_global(Vector3(0.0, 0.0, smith.depth * 0.5 + 1.7)) + Vector3(0.0, 0.1, 0.0))
+	rig.yaw = atan2(-s_in.x, -s_in.z)
+	await frames(30)
+	Input.action_press("move_forward")
+	await frames(85)
+	Input.action_release("move_forward")
+	await frames(15)
+	var slp := smith.to_local(player.global_position)
+	check(slp.z < smith.depth * 0.5 - 0.5 and slp.z > -smith.depth * 0.5 + 0.3 and absf(slp.x) < 1.0, "player walks into the open blacksmith workshop (local %s)" % slp)
+
+	# collision shapes of the main village objects match their visible size
+	# well: ring top and ring side
+	var wpos := village.well.global_position
+	var qw1 := PhysicsRayQueryParameters3D.create(Vector3(wpos.x, wpos.y + 5.0, wpos.z + 0.95), Vector3(wpos.x, wpos.y - 1.0, wpos.z + 0.95))
+	qw1.exclude = [terrain_rid]
+	var hw1 := pspace.intersect_ray(qw1)
+	check(not hw1.is_empty() and hw1.get("collider") == village.well and absf((hw1["position"] as Vector3).y - (wpos.y + 0.95)) < 0.07, "well ring collision top matches the stone ring (%.2f vs %.2f)" % [(hw1["position"] as Vector3).y - wpos.y if not hw1.is_empty() else -9.0, 0.95])
+	var qw2 := PhysicsRayQueryParameters3D.create(Vector3(wpos.x + 3.0, wpos.y + 0.4, wpos.z + 0.7), Vector3(wpos.x - 1.0, wpos.y + 0.4, wpos.z + 0.7))
+	qw2.exclude = [terrain_rid]
+	var hw2 := pspace.intersect_ray(qw2)
+	var well_side := -1.0
+	if not hw2.is_empty() and hw2.get("collider") == village.well:
+		well_side = (hw2["position"] as Vector3).x - wpos.x
+	var well_want := sqrt(1.1 * 1.1 - 0.7 * 0.7)
+	check(absf(well_side - well_want) < 0.08, "well ring collision side matches the visible ring (%.2f vs %.2f)" % [well_side, well_want])
+
+	# fence segment: top of the upper rail
+	var fence: VillageFence = village.fences[0]
+	var fpos := fence.global_position
+	var qf := PhysicsRayQueryParameters3D.create(Vector3(fpos.x, fpos.y + 5.0, fpos.z), Vector3(fpos.x, fpos.y - 1.0, fpos.z))
+	qf.exclude = [terrain_rid]
+	var hf := pspace.intersect_ray(qf)
+	check(not hf.is_empty() and hf.get("collider") == fence and absf((hf["position"] as Vector3).y - (fpos.y + 0.855)) < 0.06, "fence collision matches the visible rail (top %.2f)" % ((hf["position"] as Vector3).y - fpos.y if not hf.is_empty() else -9.0))
+
+	# barrel: cylinder top and side
+	var barrel: VillageBarrel = village.barrels[0]
+	var bpos := barrel.global_position
+	var qb1 := PhysicsRayQueryParameters3D.create(Vector3(bpos.x, bpos.y + 5.0, bpos.z), Vector3(bpos.x, bpos.y - 1.0, bpos.z))
+	qb1.exclude = [terrain_rid]
+	var hb1 := pspace.intersect_ray(qb1)
+	check(not hb1.is_empty() and hb1.get("collider") == barrel and absf((hb1["position"] as Vector3).y - (bpos.y + 0.85)) < 0.06, "barrel collision top matches the barrel (%.2f vs 0.85)" % ((hb1["position"] as Vector3).y - bpos.y if not hb1.is_empty() else -9.0))
+	var qb2 := PhysicsRayQueryParameters3D.create(Vector3(bpos.x + 2.0, bpos.y + 0.4, bpos.z), Vector3(bpos.x, bpos.y + 0.4, bpos.z))
+	qb2.exclude = [terrain_rid]
+	var hb2 := pspace.intersect_ray(qb2)
+	var barrel_side := -1.0
+	if not hb2.is_empty() and hb2.get("collider") == barrel:
+		barrel_side = (hb2["position"] as Vector3).x - bpos.x
+	check(absf(barrel_side - 0.32) < 0.05, "barrel collision side matches the barrel radius (%.2f vs 0.32)" % barrel_side)
+
+	# cart: bed top and side
+	var cart: VillageCart = village.carts[0]
+	var cpos := cart.global_position
+	var qc1 := PhysicsRayQueryParameters3D.create(cart.to_global(Vector3(0.0, 5.0, 0.0)), cart.to_global(Vector3(0.0, -1.0, 0.0)))
+	qc1.exclude = [terrain_rid]
+	var hc1 := pspace.intersect_ray(qc1)
+	check(not hc1.is_empty() and hc1.get("collider") == cart and absf((hc1["position"] as Vector3).y - (cpos.y + 0.93)) < 0.07, "cart collision top matches the cart bed (%.2f vs 0.93)" % ((hc1["position"] as Vector3).y - cpos.y if not hc1.is_empty() else -9.0))
+	var qc2 := PhysicsRayQueryParameters3D.create(cart.to_global(Vector3(0.0, 0.6, 3.0)), cart.to_global(Vector3(0.0, 0.6, 0.0)))
+	qc2.exclude = [terrain_rid]
+	var hc2 := pspace.intersect_ray(qc2)
+	var cart_side := -1.0
+	if not hc2.is_empty() and hc2.get("collider") == cart:
+		cart_side = cart.to_local(hc2["position"] as Vector3).z
+	check(absf(cart_side - 0.5) < 0.06, "cart collision side matches the cart body (%.2f vs 0.50)" % cart_side)
+
+	# market stall: awning above and counter side
+	var stall: VillageMarketStall = village.market_stalls[0]
+	var qs1 := PhysicsRayQueryParameters3D.create(stall.to_global(Vector3(0.5, 5.0, 0.35)), stall.to_global(Vector3(0.5, -1.0, 0.35)))
+	qs1.exclude = [terrain_rid]
+	var hs1 := pspace.intersect_ray(qs1)
+	var stall_top := -1.0
+	if not hs1.is_empty() and hs1.get("collider") == stall:
+		stall_top = stall.to_local(hs1["position"] as Vector3).y
+	check(stall_top > 1.9 and stall_top < 2.45, "stall awning collision sits above the counter (local y %.2f)" % stall_top)
+	var qs2 := PhysicsRayQueryParameters3D.create(stall.to_global(Vector3(0.0, 0.5, 3.0)), stall.to_global(Vector3(0.0, 0.5, 0.0)))
+	qs2.exclude = [terrain_rid]
+	var hs2 := pspace.intersect_ray(qs2)
+	var stall_side := -1.0
+	if not hs2.is_empty() and hs2.get("collider") == stall:
+		stall_side = stall.to_local(hs2["position"] as Vector3).z
+	check(absf(stall_side - 0.66) < 0.06, "stall counter collision matches the visible counter (%.2f vs 0.66)" % stall_side)
+
+	# blacksmith: back wall is solid, front is open
+	var qsm1 := PhysicsRayQueryParameters3D.create(smith.to_global(Vector3(0.0, 1.3, 0.0)), smith.to_global(Vector3(0.0, 1.3, -3.5)))
+	qsm1.exclude = [terrain_rid, player.get_rid()]
+	var hsm1 := pspace.intersect_ray(qsm1)
+	var smith_back := -99.0
+	if not hsm1.is_empty() and hsm1.get("collider") == smith:
+		smith_back = smith.to_local(hsm1["position"] as Vector3).z
+	check(absf(smith_back - (-smith.depth * 0.5 + 0.14)) < 0.08, "blacksmith back wall collision matches the wall (local z %.2f)" % smith_back)
+	var qsm2 := PhysicsRayQueryParameters3D.create(smith.to_global(Vector3(0.0, 1.3, 4.0)), smith.to_global(Vector3(0.0, 1.3, 1.0)))
+	qsm2.exclude = [terrain_rid, player.get_rid()]
+	var hsm2 := pspace.intersect_ray(qsm2)
+	check(hsm2.is_empty(), "blacksmith front is open (no wall across the entrance)")
+
+	# walking on uneven ground outside the village
+	var spot := Vector2.ZERO
+	var best_slope := 0.0
+	for ix in 40:
+		for iz in 40:
+			var sx := -72.0 + ix * 3.6
+			var sz := -72.0 + iz * 3.6
+			if Vector2(sx, sz).distance_to(Vector2(village.position.x, village.position.z)) < 54.0:
+				continue
+			if world.ground_height(sx, sz) < world.terrain.sea_level + 2.0:
+				continue
+			var ssl := world.terrain.slope_at(sx, sz)
+			if ssl > best_slope and ssl < 0.42:
+				best_slope = ssl
+				spot = Vector2(sx, sz)
+	check(best_slope > 0.15, "found a hilly test spot (slope %.2f at %s)" % [best_slope, spot])
+	# pick the walking direction with the clearest path away from trees and rocks
+	var chosen_yaw := 0.0
+	var best_clear := -1.0
+	for k in 8:
+		var yaw_k := k * PI / 4.0
+		var wdir := Vector3(-sin(yaw_k), 0.0, -cos(yaw_k))
+		var cclear := 10.0
+		for child in world.props.get_children():
+			var prop := child as Node3D
+			if prop == null:
+				continue
+			for tt in [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]:
+				var qpt: Vector3 = Vector3(spot.x, 0.0, spot.y) + wdir * float(tt)
+				cclear = minf(cclear, Vector2(qpt.x - prop.position.x, qpt.z - prop.position.z).length())
+		if cclear > best_clear:
+			best_clear = cclear
+			chosen_yaw = yaw_k
+	player.teleport(Vector3(spot.x, world.ground_height(spot.x, spot.y) + 0.1, spot.y))
+	rig.yaw = chosen_yaw
+	await frames(40)
+	var u0 := player.global_position
+	var uy_min := u0.y
+	var uy_max := u0.y
+	Input.action_press("move_forward")
+	for i in 80:
+		await physics_frame
+		uy_min = minf(uy_min, player.global_position.y)
+		uy_max = maxf(uy_max, player.global_position.y)
+	Input.action_release("move_forward")
+	await frames(20)
+	var ud := player.global_position - u0
+	var uflat := Vector3(ud.x, 0.0, ud.z).length()
+	check(uflat > 1.0, "player walks across uneven terrain (moved %.2f m)" % uflat)
+	check(uy_max - uy_min > 0.2, "player height changes over the uneven ground (%.2f m)" % (uy_max - uy_min))
+	check(player.is_on_floor() and absf(player.global_position.y - world.ground_height(player.global_position.x, player.global_position.z)) < 0.4, "player stays on the ground on uneven terrain")
+	check(best_clear > 1.0, "clear test path through the woodland (%.1f m from props)" % best_clear)
+
+	# camera pulls in near a wall (small room / narrow space)
+	player.teleport(house.to_global(Vector3(0.0, 0.0, -hd + 0.55)) + Vector3(0.0, 0.1, 0.0))
+	rig.yaw = atan2(in_dir.x, in_dir.z)
+	await frames(30)
+	await proc_frames(5)
+	await frames(15)
+	var cam2 := root.get_camera_3d()
+	var pivot := Vector3(player.global_position.x, player.global_position.y + 1.5, player.global_position.z)
+	var dist_now := cam2.global_position.distance_to(pivot)
+	check(dist_now < rig.distance - 0.5, "camera pulls in near a wall (%.2f m, wanted %.2f m)" % [dist_now, rig.distance])
+	var cq := PhysicsRayQueryParameters3D.create(pivot, cam2.global_position)
+	cq.exclude = [player.get_rid()]
+	var chit := pspace.intersect_ray(cq)
+	check(chit.is_empty() or (chit["position"] as Vector3).distance_to(pivot) > dist_now - 0.1, "camera does not sit inside the wall")
+
+	# rough mobile budget: count drawn meshes and collision shapes (no phone here)
+	var meshes := 0
+	var shapes := 0
+	var pending: Array[Node] = [world]
+	while not pending.is_empty():
+		var nd: Node = pending.pop_back()
+		if nd is MeshInstance3D:
+			meshes += 1
+		elif nd is CollisionShape3D:
+			shapes += 1
+		for ch in nd.get_children():
+			pending.append(ch)
+	check(meshes < 1700, "mesh count stays in a mobile budget (%d meshes)" % meshes)
+	check(shapes < 900, "collision shape count stays in a mobile budget (%d shapes)" % shapes)
+	print("  village: houses=%d stalls=%d fences=%d barrels=%d carts=%d meshes=%d shapes=%d" % [village.houses.size(), village.market_stalls.size(), village.fences.size(), village.barrels.size(), village.carts.size(), meshes, shapes])
 
 	finish()
 

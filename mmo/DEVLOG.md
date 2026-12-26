@@ -87,3 +87,63 @@ Feedback: stick forward moved the player backward; prop collisions did not match
 
 - Nobody has looked at the new jump pose or the stick feel on a screen: no GPU, no display, no phone here. The pose angles are a first try and may need tuning after a playtest.
 - The jump pose is code-made, not a motion-capture clip. A real jump clip would need a source animation (for example the Quaternius Universal Animation Library again) retargeted onto the skeleton like idle / walk / run.
+
+## Milestone 2 — Village_Prototype_001 (26 Dec 2026) — DONE (headless checks pass)
+
+Goal: one small, believable medieval fantasy village on a level pad in the middle of the
+island, inside natural hills, rocks and woodland. No city, no NPCs, no new gameplay systems.
+
+### Built
+
+- `scripts/world/village_layout.gd`: one shared plan. Level pad radius 34 m + 14 m blend,
+  woodland clearing 42 m, plaza radius 7 m, 11 dirt roads/paths (list of segments + width).
+- `terrain.gd`: bigger level pad around the spawn point (`FLAT_RADIUS` / `FLAT_BLEND` from the
+  plan); `dirt_at()` and `ground_color()` paint the plaza and roads into the terrain colours
+  (no extra road meshes). Terrain outside the pad is unchanged: hills, rock and sea.
+- `prop_scatter.gd`: clearing radius is now a parameter (`VillageLayout.CLEAR_RADIUS`);
+  world has 120 trees + 55 rocks around the village.
+- Reusable village scenes in `scenes/village/` + scripts in `scripts/world/village/`:
+  - `house` (exported size, colours, roof, chimney, table): timber-frame walls on a stone
+    base, gable roof, gable ends, windows, real 1.4 m x 2.2 m doorway on the +Z side,
+    wood floor, corner table. The same scene makes 4 houses and 1 bigger inn.
+  - `well`: stone ring (cylinder collider), water surface, posts, small roof, rope and bucket.
+  - `blacksmith`: open front, back/side walls, roof, glowing forge + hood/chimney, anvil,
+    workbench, tool rack, quench trough.
+  - `market_stall`: posts, counter, sloped cloth awning (rotated box collider), goods.
+  - `farm_plot`: 6 soil rows with alternating wheat and vegetable plants + scarecrow (visual).
+  - `fence` (2 m, exact post/rail boxes, colliders), `barrel` (cylinder), `cart` (bed box,
+    wheel cylinders, handle boxes, sacks), `bench` (seat, back, side frames).
+  - `village_util.gd`: shared material cache + `box` / `cyl` / `collider_box` / `collider_cylinder`
+    helpers, so every solid part gets a shape of the same size.
+- `village.gd`: places 5 houses, 3 stalls, well, blacksmith, farm + 23 fences, 2 benches,
+  5 barrels, 2 carts from plan arrays (local coordinates relative to the village center).
+  Shared wall/roof palettes keep the settlement coherent. Saves `markers` (named world
+  points: doors, inside each house, stalls, well, blacksmith, farm gate, roads) for the NPC
+  milestone. `map_marks` feeds the map picture tool.
+- `world.gd`: builds the village after terrain and props; `world.village` reference.
+- `tools/render_map.gd`: uses `ground_color`; draws village marks; optional zoom argument.
+  New picture: `docs/village_map_preview.png` (village, 42 m half span); island map updated.
+- `docs/VILLAGE.md`: full description, expansion guide, markers table, known limits.
+- `tests/test_foundation.gd`: 96 -> 139 checks. New: reusable scenes exist, counts, every
+  object on ground, village level, hills outside, dirt + grass, clearing empty, markers,
+  spawn in village, walk into house_1 and out again, wall blocks, walk into open blacksmith,
+  collision vs visible size for well/fence/barrel/cart/stall/blacksmith, uneven terrain walk,
+  camera pulls in near wall and stays out of the wall, rough mesh/shape budget.
+- Delivered as in-game patch v3 (`mmo/updates/v3.pck`, scripts/scenes/docs only, no Assets).
+
+### Checks run
+
+- `tests/test_foundation.gd`: 139 passed, 0 failed, exit 0. Village report: houses=5 stalls=3
+  fences=23 barrels=5 carts=2; whole world 1118 meshes, 408 collision shapes.
+- Smoke run `--headless --fixed-fps 60 --quit-after 240`: exit 0, `ISEKAI_READY`, no errors.
+- Map tool: island + zoomed village picture saved (viewed the village picture).
+
+### Not verified / known issues
+
+- No GPU/display/phone here: the 3D look of houses, roofs, farm, forge glow and colours has
+  NOT been seen on a screen. Only the top-down map picture was viewed.
+- No real phone performance measurement. Mesh/shape count is only a rough budget proxy.
+- Doors are open gaps (no door leaves); windows are solid; no interior lights.
+- Roads are colour only (soft 2 m edges); no gravel mesh.
+- No NavMesh/avoidance yet; markers and wide paths are prepared for NPCs only.
+- No city, no NPCs, no economy, no combat, no saving, no multiplayer yet (not part of this milestone).

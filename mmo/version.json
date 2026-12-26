@@ -1,9 +1,9 @@
 {
-  "version": 2,
+  "version": 3,
   "date": "2026-12-26",
-  "commit": "",
-  "note": "Playtest fixes: joystick forward/back fixed, fixed walk/run speeds, walk clip on speed drop, tree trunk and rock hull collisions, jump poses (takeoff, air, land).",
-  "pck": "updates/v2.pck",
-  "pck_sha256": "fa5ab06e54153267804574ca56f0c29c2486bfd499289924f0c5b8801a0a84dd",
-  "pck_size": 123760
+  "commit": "Village_Prototype_001",
+  "note": "Village Prototype 001: first village with 5 enterable houses, plaza, well, 3 market stalls, open blacksmith, fenced farm, dirt roads, barrels, carts, benches and fences, with hills and woodland around it.",
+  "pck": "updates/v3.pck",
+  "pck_sha256": "99149b5fd377a3aed1f72dde3f9f6607a90361de6a267ba114af0cc6a290de3f",
+  "pck_size": 167008
 }

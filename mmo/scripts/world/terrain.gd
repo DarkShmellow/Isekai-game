@@ -1,8 +1,9 @@
 class_name Terrain
 extends StaticBody3D
 # The island. Built in code: one noise heightmap mesh with vertex colours
-# (sand, grass, rock, snow) and a matching trimesh collision shape.
-# height_at(x, z) gives the exact ground height at any point.
+# (sand, grass, rock, snow, plus dirt for the village plaza and roads) and a matching
+# trimesh collision shape. height_at(x, z) gives the exact ground height at any point.
+# The village ground is a level pad around the spawn point (see VillageLayout).
 
 @export var size := 256.0			# world size in meters (square, centered at origin)
 @export var cells := 128			# quads per side; cell size = size / cells
@@ -10,8 +11,9 @@ extends StaticBody3D
 @export var sea_level := 0.0
 @export var island_inner := 0.50	# radius fraction where the land still has full height
 @export var island_outer := 0.92	# radius fraction where the land has sunk under water
-@export var spawn_flat_radius := 14.0
-@export var spawn_flat_blend := 10.0
+@export var spawn_flat_radius := VillageLayout.FLAT_RADIUS
+@export var spawn_flat_blend := VillageLayout.FLAT_BLEND
+@export var dirt_blend := 0.92
 
 const DEPTH_UNDER_WATER := 9.0
 const COLOR_SAND := Color(0.87, 0.79, 0.57)
@@ -64,6 +66,25 @@ func surface_color(h: float, normal_y: float) -> Color:
 	c = c.lerp(COLOR_SAND, 1.0 - smoothstep(sea_level + 0.4, sea_level + 1.6, h))
 	c = c.lerp(COLOR_ROCK, smoothstep(0.22, 0.42, slope))
 	c = c.lerp(COLOR_SNOW, smoothstep(17.0, 21.0, h) * (1.0 - smoothstep(0.30, 0.55, slope)))
+	return c
+
+# Dirt strength 0..1 (village plaza and roads), with a little noise on the edges.
+func dirt_at(x: float, z: float) -> float:
+	var local := Vector2(x, z) - _spawn_center
+	var base := VillageLayout.dirt_strength(local)
+	if base <= 0.0:
+		return 0.0
+	var n := _detail.get_noise_2d(x * 2.2, z * 2.2)
+	return clampf(base + n * 0.22 * (1.0 - base * 0.5), 0.0, 1.0)
+
+# Final ground colour at a point: normal terrain colour, blended to dirt on the plaza and roads.
+func ground_color(x: float, z: float, h: float, normal_y: float) -> Color:
+	var c := surface_color(h, normal_y)
+	var d := dirt_at(x, z)
+	if d > 0.0:
+		var local := Vector2(x, z) - _spawn_center
+		var dirt := VillageLayout.DIRT_COLOR.lerp(VillageLayout.PLAZA_COLOR, 1.0 - smoothstep(6.0, 9.0, local.length()))
+		c = c.lerp(dirt, d * dirt_blend)
 	return c
 
 func _setup_noise() -> void:
@@ -135,7 +156,7 @@ func _build_mesh() -> void:
 			var hd := _heights[mini(iz + 1, cells) * n + ix]
 			var normal := Vector3(hl - hr, 2.0 * cell, hu - hd).normalized()
 			st.set_normal(normal)
-			st.set_color(surface_color(h, normal.y))
+			st.set_color(ground_color(-half + ix * cell, -half + iz * cell, h, normal.y))
 			st.set_uv(Vector2(float(ix) / float(cells), float(iz) / float(cells)))
 			st.add_vertex(Vector3(-half + ix * cell, h, -half + iz * cell))
 	for iz in cells:

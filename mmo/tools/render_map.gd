@@ -1,11 +1,9 @@
 extends SceneTree
 # Dev tool: saves a top-down preview image of the generated island.
-# Run:  godot --headless --path . --script res://tools/render_map.gd -- [output.png]
-# Default output: res://docs/world_map_preview.png
+# Run:  godot --headless --path . --script res://tools/render_map.gd -- [output.png] [half_size_m]
+# Default: res://docs/world_map_preview.png (whole island).
+# With half_size_m (for example 42): a zoomed picture around the village center.
 # This draws with Image (CPU), so it works headless without a GPU.
-
-var passed := 0
-var failed := 0
 
 func _initialize() -> void:
 	await process_frame
@@ -17,27 +15,32 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.size() > 0:
 		out = args[0]
+	var half_span := t.size * 0.5
+	var center := Vector2.ZERO
+	if args.size() > 1:
+		half_span = float(args[1])
+		center = Vector2(world.village.position.x, world.village.position.z)
 
 	var img_size := 640
-	var half := t.size * 0.5
-	var cell := t.size / float(img_size - 1)
+	var cell := (half_span * 2.0) / float(img_size - 1)
+	var ppm := float(img_size) / (half_span * 2.0)	# pixels per metre
 	var img := Image.create(img_size, img_size, false, Image.FORMAT_RGB8)
 	var light := Vector3(-0.45, 0.75, 0.48).normalized()
 
 	for py in img_size:
-		var z := -half + py * cell
+		var z := center.y - half_span + py * cell
 		for px in img_size:
-			var x := -half + px * cell
+			var x := center.x - half_span + px * cell
 			var h := t.height_at(x, z)
 			var color: Color
-			if h < t.sea_level:
+			if h < t.sea_level and not (args.size() > 1):
 				var d := clampf((t.sea_level - h) / Terrain.DEPTH_UNDER_WATER, 0.0, 1.0)
 				color = Color(0.42, 0.68, 0.80).lerp(Color(0.05, 0.22, 0.48), d)
 			else:
 				var nx := t.height_at(x - 0.75, z) - t.height_at(x + 0.75, z)
 				var nz := t.height_at(x, z - 0.75) - t.height_at(x, z + 0.75)
 				var n := Vector3(nx, 1.5, nz).normalized()
-				color = t.surface_color(h, n.y)
+				color = t.ground_color(x, z, h, n.y)
 				var shade := n.dot(light) * 0.55 + 0.45
 				color = Color(color.r * shade, color.g * shade, color.b * shade)
 			img.set_pixel(px, py, color)
@@ -47,25 +50,67 @@ func _initialize() -> void:
 		var p := child as Node3D
 		if p == null:
 			continue
-		var px := int(round((p.position.x + half) / cell))
-		var py := int(round((p.position.z + half) / cell))
+		var mx := int(round((p.position.x - center.x + half_span) / cell))
+		var my := int(round((p.position.z - center.y + half_span) / cell))
 		var is_tree := p.name.begins_with("Tree")
 		var dot := Color(0.10, 0.30, 0.12) if is_tree else Color(0.30, 0.30, 0.32)
 		var rad := 1 if is_tree else 1
 		for oy in range(-rad, rad + 1):
 			for ox in range(-rad, rad + 1):
-				_put(img, img_size, px + ox, py + oy, dot)
+				_put(img, img_size, mx + ox, my + oy, dot)
+
+	# village objects: filled squares sized by kind (bigger when zoomed in)
+	if world.village != null:
+		var vc: Dictionary = {
+			"house": Color(0.60, 0.27, 0.15), "stall": Color(0.86, 0.72, 0.22),
+			"well": Color(0.20, 0.50, 0.80), "smith": Color(0.24, 0.21, 0.21),
+			"farm": Color(0.60, 0.48, 0.22), "fence": Color(0.36, 0.24, 0.14),
+			"bench": Color(0.50, 0.36, 0.20), "barrel": Color(0.45, 0.30, 0.17),
+			"cart": Color(0.52, 0.36, 0.20),
+		}
+		var kind_m: Dictionary = {"house": 2.6, "stall": 1.2, "well": 1.1, "smith": 2.8, "farm": 0.6, "fence": 0.3, "bench": 0.7, "barrel": 0.35, "cart": 0.9}
+		for m in world.village.map_marks:
+			var lp: Vector2 = m[0]
+			var kind := str(m[1])
+			var col: Color = vc.get(kind, Color(0.5, 0.3, 0.2))
+			var wx := world.village.position.x + lp.x
+			var wz := world.village.position.z + lp.y
+			var mx := int(round((wx - center.x + half_span) / cell))
+			var my := int(round((wz - center.y + half_span) / cell))
+			var rad2 := maxi(1, int(round(float(kind_m.get(kind, 0.5)) * ppm)))
+			if kind == "fence":
+				rad2 = 1
+			# farm: draw a thin border instead of a filled block so fields stay visible
+			if kind == "farm":
+				var fx0 := int(round((wx - 6.7 - center.x + half_span) / cell))
+				var fx1 := int(round((wx + 6.7 - center.x + half_span) / cell))
+				var fy0 := int(round((wz - 4.7 - center.y + half_span) / cell))
+				var fy1 := int(round((wz + 4.7 - center.y + half_span) / cell))
+				for oy in range(fy0, fy1 + 1):
+					for ox in range(fx0, fx1 + 1):
+						_put(img, img_size, ox, oy, col.darkened(0.28))
+				for o in range(fx0, fx1 + 1):
+					_put(img, img_size, o, fy0, col)
+					_put(img, img_size, o, fy1, col)
+				for o in range(fy0, fy1 + 1):
+					_put(img, img_size, fx0, o, col)
+					_put(img, img_size, fx1, o, col)
+				continue
+			for oy in range(-rad2, rad2 + 1):
+				for ox in range(-rad2, rad2 + 1):
+					_put(img, img_size, mx + ox, my + oy, col)
 
 	# spawn marker: white cross
 	var sp := t.spawn_position()
-	var sx := int(round((sp.x + half) / cell))
-	var sy := int(round((sp.z + half) / cell))
-	for o in range(-5, 6):
+	var sx := int(round((sp.x - center.x + half_span) / cell))
+	var sy := int(round((sp.z - center.y + half_span) / cell))
+	var cross := 5 if args.size() <= 1 else 4
+	for o in range(-cross, cross + 1):
 		_put(img, img_size, sx + o, sy, Color(1, 1, 1))
-		_put(img, img_size, sx, sy + o, Color(1, 1, 1))
+		_put(img, img_size, sx, sy + o, Color(0.1, 0.1, 0.1))
 
 	var err := img.save_png(out)
-	print("map saved: ", out, " err=", err, " trees=", world.tree_count, " rocks=", world.rock_count, " spawn=", sp)
+	print("map saved: ", out, " err=", err, " trees=", world.tree_count, " rocks=", world.rock_count, " spawn=", sp, " half_span=", half_span)
 	root.remove_child(world)
 	world.free()
 	quit(0 if err == OK else 1)

@@ -2,6 +2,10 @@
 
 Godot 4.8 project for the online 3D isekai fantasy MMORPG.
 Milestone 1: one island you can walk, run and jump around in third person, on PC and on a phone.
+Milestone 2 (Village Prototype 001): a small medieval fantasy village on a level pad in the
+middle of the island: 5 enterable houses, plaza with well and benches, 3 market stalls,
+an open blacksmith workshop, a fenced farm field, dirt roads and paths, barrels, carts and
+fences, with woodland and hills around it. See `docs/VILLAGE.md`.
 
 The old single-player game "Another World" lives in `../godot` and is not changed by this project.
 
@@ -27,15 +31,16 @@ godot --headless --path . --script res://tests/test_foundation.gd
 ## What is in it
 
 - `main.tscn` — root scene: World, Player, PlayerInput, UI. Only `scripts/core/game.gd` connects all of them.
-- `scripts/world/` — `world.gd` (sky, sun, fog, water, spawn), `terrain.gd` (island heightmap mesh + collision), `prop_scatter.gd` (trees and rocks; tree collision is only the trunk, rock collision is a small convex hull from the rock shape).
+- `scripts/world/` — `world.gd` (sky, sun, fog, water, spawn, village), `terrain.gd` (island heightmap mesh + collision, level village pad, dirt roads), `prop_scatter.gd` (trees and rocks outside the village clearing; tree collision is only the trunk, rock collision is a small convex hull from the rock shape), `village_layout.gd` (one shared plan: flat radius, clearing, roads).
+- `scripts/world/village/` + `scenes/village/` — reusable village scenes: house, well, blacksmith, market stall, farm plot, fence, barrel, cart, bench; `village.gd` places them from the plan and saves named location markers for future NPCs.
 - `scripts/player/` — `player.gd` (movement simulation), `player_avatar.gd` (anime character visual + jump states), `camera_rig.gd` (third-person camera).
 - `scripts/core/player_input.gd` — keyboard, mouse and touch intent.
 - `scripts/ui/touch_controls.gd` — on-screen stick and buttons.
 - `scripts/character/` — `mazat_char.gd`, copied from Another World: anime character with real idle / walk / run clips (`anim/loco.res`, Quaternius Universal Animation Library, CC0). The jump poses (takeoff, airborne, landing) are made in code because the model has no jump clip.
 - `scripts/core/updater.gd` — in-game updater; `scripts/core/boot.gd` + `boot.tscn` — entry scene; `version.json` — latest version for the updater.
-- `tests/test_foundation.gd` — headless checks (96 checks: scene, world, movement, every joystick direction, camera-relative movement, fixed speeds, jump poses, prop collisions).
-- `tools/render_map.gd` — dev tool that draws a top-down map picture (works headless).
-- `docs/world_map_preview.png` — picture made by that tool for seed 20261225.
+- `tests/test_foundation.gd` — headless checks (139 checks: scene, world, movement, every joystick direction, camera-relative movement, fixed speeds, jump poses, prop collisions, village layout, house entry/exit, wall blocking, object collisions, open blacksmith, uneven terrain walk, camera near walls, mesh/shape budget).
+- `tools/render_map.gd` — dev tool that draws a top-down map picture (works headless). Add a second argument (for example `42`) for a zoomed village picture.
+- `docs/world_map_preview.png` — whole island picture; `docs/village_map_preview.png` — village picture; `docs/VILLAGE.md` — village structure, expansion notes and limits.
 - `DEVLOG.md` — what is done, what is unfinished, what is next.
 
 ## Updates in the game
@@ -50,6 +55,6 @@ godot --headless --path . --script res://tests/test_foundation.gd
 
 ## Known limits
 
-- Not tested on a phone screen. This sandbox has no GPU or display, so the 3D look, the jump poses and the joystick feel are not checked on screen here.
+- Not tested on a phone screen. This sandbox has no GPU or display, so the 3D look of the village, the jump poses and the joystick feel are not checked on screen here.
 - The APK installs and the update flow was tested on a Linux build, not on an Android device.
-- No multiplayer code yet, no saving, no combat, no NPCs.
+- No multiplayer code yet, no saving, no combat, no NPCs. No navigation mesh yet.
