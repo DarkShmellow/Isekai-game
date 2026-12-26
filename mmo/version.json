@@ -1,9 +1,9 @@
 {
-  "version": 1,
+  "version": 2,
   "date": "2026-12-26",
   "commit": "",
-  "note": "First APK of Isekai MMO: island, player, camera, touch controls.",
-  "pck": "",
-  "pck_sha256": "",
-  "pck_size": 0
+  "note": "Playtest fixes: joystick forward/back fixed, fixed walk/run speeds, walk clip on speed drop, tree trunk and rock hull collisions, jump poses (takeoff, air, land).",
+  "pck": "updates/v2.pck",
+  "pck_sha256": "fa5ab06e54153267804574ca56f0c29c2486bfd499289924f0c5b8801a0a84dd",
+  "pck_size": 123760
 }

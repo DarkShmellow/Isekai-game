@@ -2,15 +2,24 @@ class_name PlayerAvatar
 extends Node3D
 # Presentation for the player: the anime character from Another World (Mazat parts)
 # with the idle / walk / run clips in res://anim/loco.res.
+# The character has no jump clip, so the jump pose is made in code (MazatCharacter._jump_pose):
+# takeoff pose right after the jump, airborne pose in the air, landing pose after touch-down.
 # If the character files are missing, a simple capsule is shown instead.
 
 const LOOK := {"female": false, "skin": 1, "eye_color": 1, "outfit": 0, "hair": 0, "hair_color": 0}
+const TAKEOFF_TIME := 0.16	# seconds of the takeoff pose after the jump starts
+const LAND_TIME := 0.24		# seconds of the landing pose after touch-down
 
 var _player: Player
 var _char: MazatCharacter
+var _takeoff_t := 0.0
+var _land_t := 0.0
 
 func _ready() -> void:
 	_player = get_parent() as Player
+	if _player != null:
+		_player.jumped.connect(_on_jumped)
+		_player.landed.connect(_on_landed)
 	if ResourceLoader.exists("res://Assets/mazat/face_boy_1.glb"):
 		_char = MazatCharacter.new(LOOK)
 		add_child(_char)
@@ -26,15 +35,35 @@ func _ready() -> void:
 		mi.material_override = mat
 		add_child(mi)
 
+func _on_jumped() -> void:
+	_takeoff_t = TAKEOFF_TIME
+
+func _on_landed() -> void:
+	_land_t = LAND_TIME
+
 func _process(delta: float) -> void:
 	if _player == null:
 		return
 	rotation.y = _player.facing_yaw
+	_takeoff_t = maxf(_takeoff_t - delta, 0.0)
+	_land_t = maxf(_land_t - delta, 0.0)
 	if _char == null:
 		return
 	var s := _player.state
 	if s == &"air":
-		_char.mode = "idle"	# no jump clip yet
+		_char.mode = "jump"
+		if _takeoff_t > 0.0:
+			_char.jump_kind = "takeoff"
+			_char.jump_phase = 1.0 - _takeoff_t / TAKEOFF_TIME
+		else:
+			_char.jump_kind = "air"
+			_char.jump_phase = 1.0
+			_char.jump_vy = _player.velocity.y
+		_char.animate(delta, 0.0)
+	elif _land_t > 0.0:
+		_char.mode = "jump"
+		_char.jump_kind = "land"
+		_char.jump_phase = 1.0 - _land_t / LAND_TIME
 		_char.animate(delta, 0.0)
 	elif s == &"run":
 		_char.mode = "run"

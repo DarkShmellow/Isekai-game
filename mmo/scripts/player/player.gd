@@ -10,6 +10,7 @@ signal landed
 @export_group("Movement")
 @export var walk_speed := 2.2		# m/s, matches the walk clip speed
 @export var run_speed := 6.5		# m/s, matches the run clip speed
+@export var run_anim_fraction := 0.8	# show the run clip only near full run speed
 @export var acceleration := 26.0
 @export var air_acceleration := 7.0
 @export var deceleration := 32.0
@@ -25,7 +26,7 @@ signal landed
 var input: PlayerInput
 var camera_rig: CameraRig
 
-# Intent (camera-relative). x = strafe right, y = forward. Length 0..1.
+# Intent (camera-relative). x = strafe right, y = forward. Length 0 or 1.
 var move_intent := Vector2.ZERO
 var run_intent := false
 
@@ -67,15 +68,18 @@ func _physics_process(delta: float) -> void:
 	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
 	var wish := right * move_intent.x + forward * move_intent.y
 	var wish_len := minf(wish.length(), 1.0)
-	if wish_len > 0.001:
-		wish = wish.normalized()
-	var want_run := run_intent and wish_len > 0.05
-	var max_speed := (run_speed if want_run else walk_speed) * wish_len
+	var moving := wish_len > 0.001
+	if moving:
+		wish = wish / wish_len
+	# Speed is fixed: RUN on = full run speed, RUN off = walk speed.
+	# A small stick tilt near the center still walks, so a phone stick gives no speed advantage.
+	var want_run := run_intent and moving
+	var max_speed := run_speed if want_run else walk_speed
 
 	# Horizontal motion: accelerate toward the wish velocity, or slow down when idle.
 	var horiz := Vector3(velocity.x, 0.0, velocity.z)
 	var rate := acceleration if on_floor else air_acceleration
-	if wish_len < 0.001:
+	if not moving:
 		rate = deceleration if on_floor else air_acceleration * 0.35
 	horiz = horiz.move_toward(wish * max_speed, rate * delta)
 	velocity.x = horiz.x
@@ -93,7 +97,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= gravity * delta
 
 	# Turn the body toward the move direction.
-	if wish_len > 0.001:
+	if moving:
 		facing_yaw = lerp_angle(facing_yaw, atan2(wish.x, wish.z), clampf(turn_speed * delta, 0.0, 1.0))
 
 	var was_on_floor := on_floor
@@ -102,7 +106,9 @@ func _physics_process(delta: float) -> void:
 	horizontal_speed = Vector2(velocity.x, velocity.z).length()
 	if not is_on_floor():
 		state = &"air"
-	elif horizontal_speed > (walk_speed + run_speed) * 0.5:
+	elif horizontal_speed >= lerpf(walk_speed, run_speed, run_anim_fraction):
+		# Run clip only near full run speed. While turning hard the speed drops a bit,
+		# and the walk clip looks better with the slower step.
 		state = &"run"
 	elif horizontal_speed > 0.25:
 		state = &"walk"

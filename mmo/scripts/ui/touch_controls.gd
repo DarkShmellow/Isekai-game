@@ -119,7 +119,8 @@ func _update_stick(pos: Vector2) -> void:
 	var v := (pos - stick_home()) / r
 	if v.length() > 1.0:
 		v = v.normalized()
-	move = v
+	# Screen y grows down. Intent y is forward (up on the screen), so flip y here.
+	move = Vector2(v.x, -v.y)
 	queue_redraw()
 
 func _draw() -> void:
@@ -129,7 +130,7 @@ func _draw() -> void:
 	var home := stick_home()
 	draw_circle(home, r, Color(1, 1, 1, 0.12))
 	draw_arc(home, r, 0.0, TAU, 48, Color(1, 1, 1, 0.5), 3.0, true)
-	var knob := home + move * (r * 0.55)
+	var knob := home + Vector2(move.x, -move.y) * (r * 0.55)
 	draw_circle(knob, r * 0.38, Color(0.90, 0.93, 0.97, 0.85))
 	draw_arc(knob, r * 0.38, 0.0, TAU, 32, Color(1, 1, 1, 0.9), 2.0, true)
 	# jump button

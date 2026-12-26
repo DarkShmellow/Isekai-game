@@ -62,3 +62,28 @@ Goal: a playable 3D prototype: island environment, third-person player, follow c
 - Tested on a Linux export (base v1 + test patch v2 served over local HTTP): version check, patch download, hash check, save to `user://updates/v2.pck`, applied on the next start, offline start, and bad hash rejected (no save). 53 headless checks still pass.
 - Not tested: the APK on a real Android phone (no device here).
 - Tool: `tools/make_mmo_patch.sh <N>` builds `mmo/updates/v<N>.pck`.
+
+## Milestone 1.6 — Playtest fixes: joystick, collisions, jump pose (2026-12-26)
+
+Feedback: stick forward moved the player backward; prop collisions did not match the models; jump needs an animation; RUN should force run, stick near center should still walk; turning should look like walking when speed drops.
+
+### Changed
+
+- `scripts/ui/touch_controls.gd`: the stick output `move` is now in intent space (x = right, y = forward). Screen y grows down, so `_update_stick` flips y. The stick knob drawing flips y back. Left/right, diagonals and look/jump/run are unchanged.
+- `scripts/core/player_input.gd`: the touch stick gives a direction only (normalized above deadzone 0.15). Keyboard path unchanged.
+- `scripts/player/player.gd`: fixed speeds (RUN on = `run_speed`, RUN off = `walk_speed`); a small tilt near the center walks at full walk speed. Run state (`run` clip) needs `horizontal_speed >= lerpf(walk_speed, run_speed, run_anim_fraction)` (0.8), so a speed drop during a hard turn shows the walk clip. Camera-relative direction math unchanged.
+- `scripts/world/prop_scatter.gd`: tree collider is the trunk only (radius 0.26 * s, height 2.4 * s, down from 0.35 / 2.6). Rock collider is a `ConvexPolygonShape3D` built from the scaled rock mesh points (54 points), placed exactly on the visible rock; before it was a bigger sphere that reached above the rock.
+- `scripts/character/mazat_char.gd`: new code-made jump pose (`mode == "jump"`, `jump_kind` = takeoff / air / land, `jump_phase`, `jump_vy`). The model has no jump clip, so the pose is built in code like the sneak / crawl poses.
+- `scripts/player/player_avatar.gd`: listens to `jumped` / `landed`; plays takeoff pose 0.16 s, airborne pose (rise vs fall by vertical speed), landing pose 0.24 s, then idle / walk / run again.
+- `tests/test_foundation.gd`: 53 -> 96 checks. Adds all stick directions (unit + end-to-end through PlayerInput and Player), camera turned 90 degrees, fixed walk speed near center, RUN on / off with small tilt, walk clip on speed drop during a turn, takeoff / air / land / back to idle, tree trunk cylinder vs mesh, ray through leaves hits nothing, player stopped at a trunk on the ground, rock hull top and side vs the visible rock.
+
+### Checks run
+
+- `tests/test_foundation.gd`: 96 passed, 0 failed, exit 0.
+- Smoke run `--headless --fixed-fps 60 --quit-after 240`: exit 0, `ISEKAI_READY` printed once.
+- Patch v2 built with `tools/make_mmo_patch.sh 2`; `mmo/version.json` set to version 2.
+
+### Not verified
+
+- Nobody has looked at the new jump pose or the stick feel on a screen: no GPU, no display, no phone here. The pose angles are a first try and may need tuning after a playtest.
+- The jump pose is code-made, not a motion-capture clip. A real jump clip would need a source animation (for example the Quaternius Universal Animation Library again) retargeted onto the skeleton like idle / walk / run.

@@ -103,12 +103,13 @@ func _add_tree(p: Vector2, y: float, rng: RandomNumberGenerator) -> void:
 		cm.material_override = leaf
 		body.add_child(cm)
 
+	# Only the trunk is solid. The leaves are soft and not in the collision shape.
 	var col := CollisionShape3D.new()
 	var shape := CylinderShape3D.new()
-	shape.radius = 0.35 * s
-	shape.height = 2.6 * s
+	shape.radius = 0.26 * s
+	shape.height = 2.4 * s
 	col.shape = shape
-	col.position.y = 1.3 * s
+	col.position.y = 1.2 * s
 	body.add_child(col)
 	add_child(body)
 
@@ -127,16 +128,24 @@ func _add_rock(p: Vector2, y: float, rng: RandomNumberGenerator) -> void:
 	mesh.rings = 4
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	mi.scale = Vector3(1.2 * s, 0.75 * s, 1.0 * s)
-	mi.position.y = 0.18 * s
+	var rock_scale := Vector3(1.2 * s, 0.75 * s, 1.0 * s)
+	var rock_y := 0.18 * s
+	mi.scale = rock_scale
+	mi.position.y = rock_y
 	mi.material_override = _mat(ROCK_COLORS[rng.randi() % ROCK_COLORS.size()])
 	body.add_child(mi)
 
+	# Convex hull built from the real rock points, so the solid shape follows the
+	# visible rock (not a bigger generic box). Small and cheap for phones.
+	var verts: PackedVector3Array = mesh.get_mesh_arrays()[Mesh.ARRAY_VERTEX]
+	var pts := PackedVector3Array()
+	pts.resize(verts.size())
+	for i in verts.size():
+		var v := verts[i]
+		pts[i] = Vector3(v.x * rock_scale.x, v.y * rock_scale.y + rock_y, v.z * rock_scale.z)
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = pts
 	var col := CollisionShape3D.new()
-	var shape := SphereShape3D.new()
-	shape.radius = 0.85 * s
-	col.shape = shape
-	col.position.y = 0.3 * s
-	col.scale = Vector3(1.1, 0.75, 1.0)
+	col.shape = hull
 	body.add_child(col)
 	add_child(body)

@@ -16,6 +16,11 @@ var root: Node3D
 var mode := "idle"
 var female := false
 var look: Dictionary = {}
+# Jump pose, made in code (no jump clip in the model): kind = "takeoff" | "air" | "land",
+# phase 0..1 inside the takeoff / landing pose, vy = vertical speed in m/s while in the air.
+var jump_kind := "air"
+var jump_phase := 0.0
+var jump_vy := 0.0
 
 var _model: Node3D
 var _skeleton: Skeleton3D
@@ -31,6 +36,7 @@ var _sneak := 0.0
 var _crawl := 0.0
 var _carry := 0.0
 var _held := 0.0
+var _jump := 0.0
 var _loco := 0.0
 var _walk_t := 0.0
 var _run_t := 0.0
@@ -196,6 +202,7 @@ func animate(dt: float, speed := 0.0) -> void:
 	_crawl = move_toward(_crawl, 1.0 if mode == "crawl" else 0.0, dt * 4.0)
 	_carry = move_toward(_carry, 1.0 if mode == "carry" else 0.0, dt * 5.0)
 	_held = move_toward(_held, 1.0 if mode == "held" else 0.0, dt * 5.0)
+	_jump = move_toward(_jump, 1.0 if mode == "jump" else 0.0, dt * 10.0)
 	_loco = move_toward(_loco, 1.0 if moving else 0.0, dt * 7.0)
 	var target_amp := clampf(speed * 0.2, 0.34, 0.68) if moving else 0.0
 	_amp = move_toward(_amp, target_amp, dt * 4.0)
@@ -218,12 +225,13 @@ func animate(dt: float, speed := 0.0) -> void:
 	var crawl := _crawl
 	var carry := _carry
 	var held := _held
+	var jump := _jump
 
 	# Wear the clip pose (idle -> walk -> run) by the moving weight. When clips are
 	# missing the code pose below does all the work, like before.
 	var proc_w := 0.0
 	if _clip_ok:
-		proc_w = clampf(maxf(maxf(sneak, crawl), maxf(carry, held)), 0.0, 1.0)
+		proc_w = clampf(maxf(maxf(maxf(sneak, crawl), maxf(carry, held)), jump), 0.0, 1.0)
 		var wclip := "walk"
 		if female and _loco_res.has_clip("girl_walk"):
 			wclip = "girl_walk"
@@ -300,6 +308,14 @@ func animate(dt: float, speed := 0.0) -> void:
 			"J_Bip_L_LowerArm": _q_pose("J_Bip_L_LowerArm", 0.0, -bend_l, 0.0),
 			"J_Bip_R_LowerArm": _q_pose("J_Bip_R_LowerArm", 0.0, bend_r, 0.0),
 		}
+		# Jump pose (takeoff / airborne / landing) replaces the body pose by the jump weight.
+		if jump > 0.0001:
+			var jp := _jump_pose()
+			proc_y = lerpf(proc_y, float(jp["y"]), jump)
+			for bn in pq.keys():
+				if jp.has(bn):
+					var qj: Quaternion = jp[bn]
+					pq[bn] = (pq[bn] as Quaternion).slerp(qj, jump)
 		if _clip_ok:
 			for i in _clip_names.size():
 				var bn: String = _clip_names[i]
@@ -321,3 +337,97 @@ func animate(dt: float, speed := 0.0) -> void:
 	if _clip_ok:
 		for i in _clip_names.size():
 			_skeleton.set_bone_pose_rotation(_clip_idx[i], _clip_pose[i])
+
+# Body pose for a jump: legs, arms, torso and a small height offset, in the same bone
+# set as the code-made poses above. Blended in by _jump.
+func _jump_pose() -> Dictionary:
+	var lw_l := 0.0
+	var lw_r := 0.0
+	var kn_l := 0.0
+	var kn_r := 0.0
+	var ft_l := 0.0
+	var ft_r := 0.0
+	var hips_p := 0.0
+	var spine_p := 0.0
+	var chest_p := 0.0
+	var head_p := 0.0
+	var arm_roll := 1.42
+	var arm_l := 0.0
+	var arm_r := 0.0
+	var bend := 0.2
+	var y := 0.0
+	match jump_kind:
+		"takeoff":
+			# p=0 crouch on the push-off, p=1 stretched up into the rising air pose.
+			var e := smoothstep(0.0, 1.0, clampf(jump_phase, 0.0, 1.0))
+			hips_p = lerpf(0.34, 0.10, e)
+			spine_p = lerpf(0.20, 0.04, e)
+			chest_p = lerpf(0.10, 0.02, e)
+			head_p = lerpf(-0.30, -0.10, e)
+			lw_l = lerpf(-0.70, -0.52, e)
+			lw_r = lerpf(-0.55, -0.26, e)
+			kn_l = lerpf(1.25, 0.70, e)
+			kn_r = lerpf(1.10, 0.42, e)
+			ft_l = lerpf(0.25, 0.45, e)
+			ft_r = lerpf(0.25, 0.40, e)
+			arm_roll = lerpf(1.05, 0.72, e)
+			arm_l = lerpf(0.55, -1.35, e)  # arms swing from back to up in front
+			arm_r = lerpf(0.55, -1.35, e)
+			bend = lerpf(0.55, 0.35, e)
+			y = lerpf(-0.10, 0.03, e)
+		"land":
+			# c=1 at the touch-down crouch, then back to the standing pose.
+			var c := 1.0 - smoothstep(0.0, 1.0, clampf(jump_phase, 0.0, 1.0))
+			hips_p = 0.34 * c
+			spine_p = 0.16 * c
+			chest_p = 0.10 * c
+			head_p = -0.36 * c
+			lw_l = -0.72 * c
+			lw_r = -0.62 * c
+			kn_l = 1.30 * c
+			kn_r = 1.20 * c
+			ft_l = 0.30 * c
+			ft_r = 0.30 * c
+			arm_roll = 1.42 - 0.30 * c
+			arm_l = -0.55 * c
+			arm_r = -0.55 * c
+			bend = 0.20 + 0.45 * c
+			y = -0.12 * c
+		_:
+			# "air": rising (knees tucked, arms up) blends into falling (legs down, arms out)
+			# by the vertical speed.
+			var r := smoothstep(-2.5, 2.5, jump_vy)
+			hips_p = lerpf(0.14, 0.08, r)
+			spine_p = lerpf(0.06, 0.02, r)
+			chest_p = lerpf(0.04, 0.0, r)
+			head_p = lerpf(-0.14, -0.06, r)
+			lw_l = lerpf(-0.28, -0.52, r)
+			lw_r = lerpf(-0.12, -0.26, r)
+			kn_l = lerpf(0.45, 0.72, r)
+			kn_r = lerpf(0.25, 0.42, r)
+			ft_l = lerpf(0.10, 0.42, r)
+			ft_r = lerpf(0.10, 0.38, r)
+			arm_roll = lerpf(0.90, 0.72, r)
+			arm_l = lerpf(-0.35, -1.30, r)
+			arm_r = lerpf(-0.35, -1.30, r)
+			bend = 0.40
+			y = lerpf(0.0, 0.03, r)
+	return {
+		"J_Bip_C_Hips": _q_pose("J_Bip_C_Hips", hips_p, 0.0, 0.0),
+		"J_Bip_C_Spine": _q_pose("J_Bip_C_Spine", spine_p, 0.0, 0.0),
+		"J_Bip_C_Chest": _q_pose("J_Bip_C_Chest", chest_p, 0.0, 0.0),
+		"J_Bip_C_UpperChest": _q_pose("J_Bip_C_UpperChest", chest_p * 0.5, 0.0, 0.0),
+		"J_Bip_C_Neck": _q_pose("J_Bip_C_Neck", head_p * 0.35, 0.0, 0.0),
+		"J_Bip_C_Head": _q_pose("J_Bip_C_Head", head_p * 0.65, 0.0, 0.0),
+		"J_Bip_L_UpperLeg": _q_pose("J_Bip_L_UpperLeg", lw_l - hips_p, 0.0, 0.0),
+		"J_Bip_R_UpperLeg": _q_pose("J_Bip_R_UpperLeg", lw_r - hips_p, 0.0, 0.0),
+		"J_Bip_L_LowerLeg": _q_pose("J_Bip_L_LowerLeg", kn_l, 0.0, 0.0),
+		"J_Bip_R_LowerLeg": _q_pose("J_Bip_R_LowerLeg", kn_r, 0.0, 0.0),
+		"J_Bip_L_Foot": _q_pose("J_Bip_L_Foot", ft_l, 0.0, 0.0),
+		"J_Bip_R_Foot": _q_pose("J_Bip_R_Foot", ft_r, 0.0, 0.0),
+		"J_Bip_L_UpperArm": _q_arm("J_Bip_L_UpperArm", -arm_roll, arm_l),
+		"J_Bip_R_UpperArm": _q_arm("J_Bip_R_UpperArm", arm_roll, arm_r),
+		"J_Bip_L_LowerArm": _q_pose("J_Bip_L_LowerArm", 0.0, -bend, 0.0),
+		"J_Bip_R_LowerArm": _q_pose("J_Bip_R_LowerArm", 0.0, bend, 0.0),
+		"y": y,
+	}

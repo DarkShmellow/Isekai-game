@@ -4,6 +4,8 @@ extends Node
 # player (move, run, jump) and the camera (look, zoom).
 # Nothing here changes the game state directly.
 
+const STICK_DEADZONE := 0.15	# stick tilt under this value is ignored
+
 var touch: TouchControls
 
 var _look := Vector2.ZERO			# look delta in pixels, used once by the camera
@@ -39,10 +41,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("jump"):
 		_jump_latch = true
 
-# Move wish in camera space: x = strafe right, y = forward. Length 0..1.
+# Move direction in camera space: x = strafe right, y = forward. Length 0..1.
+# The touch stick gives a direction only: even a small tilt near the center walks at
+# the full walk speed, so a phone stick gives no extra speed control.
 func move_vector() -> Vector2:
-	if touch != null and touch.visible and touch.move.length() > 0.05:
-		return touch.move
+	if touch != null and touch.visible and touch.move.length() > STICK_DEADZONE:
+		return touch.move.normalized()
 	var v := Vector2(
 		Input.get_axis("move_left", "move_right"),
 		Input.get_axis("move_back", "move_forward"))

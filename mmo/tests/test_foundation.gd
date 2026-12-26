@@ -33,6 +33,27 @@ func proc_frames(n: int) -> void:
 	for i in n:
 		await process_frame
 
+# Press the touch stick with a finger at stick_home + offset (offset in pixels).
+func stick_push(tc: TouchControls, index: int, offset: Vector2) -> void:
+	var home := tc.stick_home()
+	var t := InputEventScreenTouch.new()
+	t.index = index
+	t.position = home
+	t.pressed = true
+	root.push_input(t, true)
+	var dr := InputEventScreenDrag.new()
+	dr.index = index
+	dr.position = home + offset
+	dr.relative = offset
+	root.push_input(dr, true)
+
+func stick_release(tc: TouchControls, index: int, offset: Vector2) -> void:
+	var t := InputEventScreenTouch.new()
+	t.index = index
+	t.position = tc.stick_home() + offset
+	t.pressed = false
+	root.push_input(t, true)
+
 func run() -> void:
 	var packed: PackedScene = load("res://main.tscn")
 	check(packed != null, "main.tscn loads")
@@ -278,6 +299,9 @@ func run() -> void:
 	check(tc.move == Vector2.ZERO, "a second finger on the stick area does not grab the stick")
 	t4.pressed = false
 	root.push_input(t4, true)
+	# the finger that grabbed the stick at the center lets go again
+	t2.pressed = false
+	root.push_input(t2, true)
 
 	# jump button
 	var tj := InputEventScreenTouch.new()
@@ -304,8 +328,249 @@ func run() -> void:
 	root.push_input(tr, true)
 	check(not tc.run_toggled, "RUN button turns running off again")
 
+	# ---------- D. joystick direction (up = forward) and fixed speeds ----------
+	# Stick axes in intent space: x = right, y = forward (up on the screen).
+	var axes := [
+		[Vector2(0.0, -1.0), 0.0, 1.0, "stick up = forward"],
+		[Vector2(0.0, 1.0), 0.0, -1.0, "stick down = backward"],
+		[Vector2(-1.0, 0.0), -1.0, 0.0, "stick left = left"],
+		[Vector2(1.0, 0.0), 1.0, 0.0, "stick right = right"],
+		[Vector2(-0.7, -0.7), -0.707, 0.707, "stick up-left = diagonal"],
+		[Vector2(0.7, 0.7), 0.707, -0.707, "stick down-right = diagonal"],
+	]
+	for a in axes:
+		var aoff: Vector2 = (a[0] as Vector2) * r
+		stick_push(tc, 20, aoff)
+		near(tc.move.x, float(a[1]), 0.05, "%s (x)" % a[3])
+		near(tc.move.y, float(a[2]), 0.05, "%s (y)" % a[3])
+		stick_release(tc, 20, aoff)
+
+	# End to end: stick -> PlayerInput -> Player -> real movement, camera at yaw 0.
+	pin.touch = tc
+	rig.yaw = 0.0
+	await frames(20)
+	var dirs := [
+		[Vector2(0.0, -0.9), Vector3(0.0, 0.0, -1.0), "touch up moves forward, away from the camera"],
+		[Vector2(0.0, 0.9), Vector3(0.0, 0.0, 1.0), "touch down moves backward, toward the camera"],
+		[Vector2(-0.9, 0.0), Vector3(-1.0, 0.0, 0.0), "touch left moves left"],
+		[Vector2(0.9, 0.0), Vector3(1.0, 0.0, 0.0), "touch right moves right"],
+		[Vector2(0.7, -0.7), Vector3(0.707, 0.0, -0.707), "touch up-right moves diagonally forward-right"],
+		[Vector2(-0.7, -0.7), Vector3(-0.707, 0.0, -0.707), "touch up-left moves diagonally forward-left"],
+	]
+	for dd in dirs:
+		player.teleport(world.get_spawn_position())
+		await frames(30)
+		var q0 := player.global_position
+		var doff: Vector2 = (dd[0] as Vector2) * r
+		stick_push(tc, 21, doff)
+		await frames(45)
+		var dq := player.global_position - q0
+		stick_release(tc, 21, doff)
+		await frames(30)
+		var flatq := Vector3(dq.x, 0.0, dq.z)
+		var wantq: Vector3 = (dd[1] as Vector3).normalized()
+		check(flatq.length() > 0.5 and flatq.normalized().dot(wantq) > 0.95, "%s (moved %s)" % [dd[2], flatq])
+
+	# Camera turned 90 degrees: stick up still means "where the camera looks".
+	rig.yaw = PI * 0.5
+	for cd in [[Vector2(0.0, -0.9), Vector3(-sin(rig.yaw), 0.0, -cos(rig.yaw)), "stick up follows the turned camera"], [Vector2(0.9, 0.0), Vector3(cos(rig.yaw), 0.0, -sin(rig.yaw)), "stick right follows the turned camera"]]:
+		player.teleport(world.get_spawn_position())
+		await frames(30)
+		var c0 := player.global_position
+		var coff: Vector2 = (cd[0] as Vector2) * r
+		stick_push(tc, 22, coff)
+		await frames(45)
+		var cq := player.global_position - c0
+		stick_release(tc, 22, coff)
+		await frames(30)
+		var flatc := Vector3(cq.x, 0.0, cq.z)
+		var wantc: Vector3 = (cd[1] as Vector3).normalized()
+		check(flatc.length() > 0.5 and flatc.normalized().dot(wantc) > 0.95, "%s (moved %s)" % [cd[2], flatc])
+		rig.yaw = PI * 0.5
+	rig.yaw = 0.0
+
+	# Fixed speeds: a small stick tilt near the center still walks at full walk_speed.
+	player.teleport(world.get_spawn_position())
+	await frames(30)
+	var small := Vector2(0.0, -r * 0.30)
+	stick_push(tc, 23, small)
+	await frames(60)
+	check(player.state == &"walk", "small stick tilt near the center walks (state %s)" % player.state)
+	near(player.horizontal_speed, player.walk_speed, 0.2, "small stick tilt near the center gives fixed walk speed")
+	# RUN toggled on: forced run speed, also with a small tilt.
+	tc.run_toggled = true
+	await frames(70)
+	check(player.state == &"run", "RUN on runs with a small stick tilt (state %s)" % player.state)
+	near(player.horizontal_speed, player.run_speed, 0.3, "RUN on gives full run speed regardless of stick tilt")
+	# RUN off again: back to walking speed while the stick is still held.
+	tc.run_toggled = false
+	await frames(60)
+	check(player.state == &"walk", "RUN off walks while the stick is still held (state %s)" % player.state)
+	near(player.horizontal_speed, player.walk_speed, 0.2, "RUN off returns to fixed walk speed")
+	stick_release(tc, 23, small)
+	await frames(40)
+
+	# Speed drop while turning in circles: the walk clip shows then.
+	player.teleport(world.get_spawn_position())
+	await frames(30)
+	tc.run_toggled = true
+	var big := Vector2(0.0, -r * 0.9)
+	stick_push(tc, 24, big)
+	await frames(80)
+	var run_thresh := lerpf(player.walk_speed, player.run_speed, player.run_anim_fraction)
+	check(player.state == &"run" and player.horizontal_speed >= run_thresh, "steady run shows the run state at full run speed")
+	# Drag the same finger to the opposite side: the player turns around, speed drops.
+	var drv := InputEventScreenDrag.new()
+	drv.index = 24
+	drv.position = tc.stick_home() + Vector2(0.0, r * 0.9)
+	drv.relative = Vector2(0.0, r * 1.8)
+	root.push_input(drv, true)
+	var saw_walk := false
+	var run_slow := false
+	for i in 50:
+		await physics_frame
+		if player.state == &"walk":
+			saw_walk = true
+		if player.state == &"run" and player.horizontal_speed < run_thresh - 0.1:
+			run_slow = true
+	check(saw_walk, "speed drop during a turn shows the walk animation")
+	check(not run_slow, "run animation shows only near full run speed")
+	stick_release(tc, 24, Vector2(0.0, r * 0.9))
+	await frames(40)
+	tc.run_toggled = false
+	pin.touch = null
+
 	root.remove_child(tc)
 	tc.free()
+
+	# ---------- E. jump animation: takeoff -> airborne -> landing ----------
+	player.teleport(world.get_spawn_position())
+	await frames(30)
+	check(mazat != null and mazat.mode == "idle", "avatar idles on the ground")
+	var jev2 := InputEventAction.new()
+	jev2.action = "jump"
+	jev2.pressed = true
+	root.push_input(jev2, true)
+	var saw_takeoff := false
+	var saw_air_pose := false
+	var saw_land := false
+	for i in 130:
+		await physics_frame
+		if avatar != null:
+			avatar._process(1.0 / 60.0)
+		if mazat != null and mazat.mode == "jump":
+			match mazat.jump_kind:
+				"takeoff":
+					saw_takeoff = true
+				"air":
+					saw_air_pose = true
+				"land":
+					saw_land = true
+	check(saw_takeoff, "jump shows the takeoff pose")
+	check(saw_air_pose, "jump shows the airborne pose")
+	check(saw_land, "jump shows the landing pose")
+	for i in 20:
+		await physics_frame
+		if avatar != null:
+			avatar._process(1.0 / 60.0)
+	check(mazat != null and mazat.mode == "idle", "avatar returns to idle after the landing pose (got %s)" % (mazat.mode if mazat != null else "none"))
+
+	# ---------- F. prop collision shapes match the visible model ----------
+	var pspace := root.find_world_3d().direct_space_state
+	var terrain_rid := world.terrain.get_rid()
+	var tree_body: StaticBody3D = null
+	var rock_body: StaticBody3D = null
+	for child in world.props.get_children():
+		var sb := child as StaticBody3D
+		if sb == null:
+			continue
+		if tree_body == null and sb.name.begins_with("Tree"):
+			tree_body = sb
+		if rock_body == null and sb.name.begins_with("Rock"):
+			rock_body = sb
+	check(tree_body != null and rock_body != null, "a tree and a rock exist for the collision checks")
+	if tree_body != null and rock_body != null:
+		# --- tree: slim trunk cylinder only, leaves are not solid ---
+		var tree_col: CollisionShape3D = null
+		for ch in tree_body.get_children():
+			if ch is CollisionShape3D:
+				tree_col = ch as CollisionShape3D
+		var tree_shape: CylinderShape3D = null
+		if tree_col != null and tree_col.shape is CylinderShape3D:
+			tree_shape = tree_col.shape as CylinderShape3D
+		var tree_trunk: CylinderMesh = null
+		for ch in tree_body.get_children():
+			var tm := ch as MeshInstance3D
+			if tm != null and tm.mesh is CylinderMesh:
+				tree_trunk = tm.mesh as CylinderMesh
+				break
+		check(tree_shape != null and tree_trunk != null and tree_shape.radius <= tree_trunk.bottom_radius * 1.15 and tree_shape.height <= tree_trunk.height * 1.1, "tree collision is a slim trunk cylinder (r=%.2f h=%.2f)" % [tree_shape.radius if tree_shape != null else -1.0, tree_shape.height if tree_shape != null else -1.0])
+		if tree_shape != null:
+			var tp := tree_body.global_position
+			var taxis := tree_body.global_transform.basis.x.normalized()
+			var tdir := Vector3.UP * 0.8
+			var q1 := PhysicsRayQueryParameters3D.create(tp + taxis * 2.0 + tdir, tp + tdir)
+			q1.exclude = [terrain_rid]
+			var hit1 := pspace.intersect_ray(q1)
+			var hit_r := -1.0
+			if not hit1.is_empty() and hit1.get("collider") == tree_body:
+				hit_r = absf(((hit1["position"] as Vector3) - tp).dot(taxis))
+			check(absf(hit_r - tree_shape.radius) < 0.06, "tree trunk blocks at the trunk surface (%.2f m, want %.2f)" % [hit_r, tree_shape.radius])
+			# a vertical ray through the leaves, well beside the trunk, must hit nothing
+			var s_tree := tree_shape.radius / 0.26
+			var leaf_side := taxis * 0.9 * s_tree
+			var q2 := PhysicsRayQueryParameters3D.create(tp + leaf_side + Vector3.UP * 6.2 * s_tree, tp + leaf_side + Vector3.UP * 2.5 * s_tree)
+			q2.exclude = [terrain_rid]
+			var hit2 := pspace.intersect_ray(q2)
+			check(hit2.is_empty(), "tree leaves have no collision (ray through the canopy hits nothing)")
+			# walk straight at the trunk: the player stops at the trunk, on the ground
+			player.teleport(Vector3(tp.x + 2.0, world.ground_height(tp.x + 2.0, tp.z) + 0.1, tp.z))
+			rig.yaw = PI * 0.5  # forward = -X, toward the trunk
+			await frames(30)
+			Input.action_press("move_forward")
+			await frames(90)
+			Input.action_release("move_forward")
+			var pd := Vector2(player.global_position.x - tp.x, player.global_position.z - tp.z)
+			check(pd.length() > 0.45 and pd.length() < 1.2 and pd.x > 0.0, "player is stopped by the tree trunk (%.2f m from the axis)" % pd.length())
+			check(player.is_on_floor() and absf(player.global_position.y - world.ground_height(player.global_position.x, player.global_position.z)) < 0.35, "player stays on the ground at the tree trunk")
+			await frames(30)
+
+		# --- rock: convex hull from the visible rock points ---
+		var rock_col: CollisionShape3D = null
+		var rmi: MeshInstance3D = null
+		for ch in rock_body.get_children():
+			if ch is CollisionShape3D:
+				rock_col = ch as CollisionShape3D
+			elif ch is MeshInstance3D and rmi == null:
+				rmi = ch as MeshInstance3D
+		var rock_hull: ConvexPolygonShape3D = null
+		if rock_col != null and rock_col.shape is ConvexPolygonShape3D:
+			rock_hull = rock_col.shape as ConvexPolygonShape3D
+		var hull_pts := rock_hull.points.size() if rock_hull != null else -1
+		check(rock_hull != null and hull_pts > 8 and hull_pts <= 64, "rock collision is a small convex hull from the rock shape (%d points)" % hull_pts)
+		if rock_hull != null and rmi != null:
+			var rp := rock_body.global_position
+			var rbox: AABB = rmi.transform * rmi.get_aabb()
+			var top_want := rp.y + rbox.end.y
+			var qr := PhysicsRayQueryParameters3D.create(Vector3(rp.x, rp.y + 8.0, rp.z), Vector3(rp.x, rp.y - 1.0, rp.z))
+			qr.exclude = [terrain_rid]
+			var hitr := pspace.intersect_ray(qr)
+			var top_got := -999.0
+			if not hitr.is_empty() and hitr.get("collider") == rock_body:
+				top_got = (hitr["position"] as Vector3).y
+			check(absf(top_got - top_want) < 0.12, "rock collision top matches the visible rock top (%.2f vs %.2f)" % [top_got, top_want])
+			var rs := rmi.scale.z  # rock size scale
+			var rdir := rock_body.global_transform.basis.x.normalized()
+			var eq_y := rp.y + 0.18 * rs
+			var qs := PhysicsRayQueryParameters3D.create(Vector3(rp.x, eq_y, rp.z) + rdir * 4.0, Vector3(rp.x, eq_y, rp.z))
+			qs.exclude = [terrain_rid]
+			var hits := pspace.intersect_ray(qs)
+			var side_got := -1.0
+			if not hits.is_empty() and hits.get("collider") == rock_body:
+				side_got = absf(((hits["position"] as Vector3) - rp).dot(rdir))
+			var side_want := 0.8 * 1.2 * rs
+			check(absf(side_got - side_want) < 0.12 * rs, "rock collision side matches the visible rock width (%.2f vs %.2f)" % [side_got, side_want])
+
 	finish()
 
 func finish() -> void:

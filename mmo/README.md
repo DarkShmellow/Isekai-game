@@ -20,18 +20,20 @@ godot --headless --path . --script res://tests/test_foundation.gd
 ## Controls
 
 - PC: WASD or arrows move, Shift run, Space jump, mouse looks, mouse wheel zooms, Esc frees the mouse (click to capture again).
-- Phone: left stick moves, drag anywhere else to turn the camera, RUN toggles walk / run, JUMP jumps.
+- Phone: left stick moves (push it up to go forward, where the camera looks), drag anywhere else to turn the camera, RUN toggles walk / run, JUMP jumps.
+- Movement speed is fixed: RUN on = run speed, RUN off = walk speed. The stick gives a direction only, so a small tilt near the center still walks at full walk speed.
+- The run clip shows only near full run speed; when the speed drops a bit during a hard turn, the walk clip shows instead.
 
 ## What is in it
 
 - `main.tscn` — root scene: World, Player, PlayerInput, UI. Only `scripts/core/game.gd` connects all of them.
-- `scripts/world/` — `world.gd` (sky, sun, fog, water, spawn), `terrain.gd` (island heightmap mesh + collision), `prop_scatter.gd` (trees and rocks).
-- `scripts/player/` — `player.gd` (movement simulation), `player_avatar.gd` (anime character visual), `camera_rig.gd` (third-person camera).
+- `scripts/world/` — `world.gd` (sky, sun, fog, water, spawn), `terrain.gd` (island heightmap mesh + collision), `prop_scatter.gd` (trees and rocks; tree collision is only the trunk, rock collision is a small convex hull from the rock shape).
+- `scripts/player/` — `player.gd` (movement simulation), `player_avatar.gd` (anime character visual + jump states), `camera_rig.gd` (third-person camera).
 - `scripts/core/player_input.gd` — keyboard, mouse and touch intent.
 - `scripts/ui/touch_controls.gd` — on-screen stick and buttons.
-- `scripts/character/` — `mazat_char.gd`, copied from Another World: anime character with real idle / walk / run clips (`anim/loco.res`, Quaternius Universal Animation Library, CC0).
+- `scripts/character/` — `mazat_char.gd`, copied from Another World: anime character with real idle / walk / run clips (`anim/loco.res`, Quaternius Universal Animation Library, CC0). The jump poses (takeoff, airborne, landing) are made in code because the model has no jump clip.
 - `scripts/core/updater.gd` — in-game updater; `scripts/core/boot.gd` + `boot.tscn` — entry scene; `version.json` — latest version for the updater.
-- `tests/test_foundation.gd` — headless checks (53 checks).
+- `tests/test_foundation.gd` — headless checks (96 checks: scene, world, movement, every joystick direction, camera-relative movement, fixed speeds, jump poses, prop collisions).
 - `tools/render_map.gd` — dev tool that draws a top-down map picture (works headless).
 - `docs/world_map_preview.png` — picture made by that tool for seed 20261225.
 - `DEVLOG.md` — what is done, what is unfinished, what is next.
@@ -48,6 +50,6 @@ godot --headless --path . --script res://tests/test_foundation.gd
 
 ## Known limits
 
-- Not tested on a phone screen. This sandbox has no GPU or display, so the 3D look is not checked on screen here.
+- Not tested on a phone screen. This sandbox has no GPU or display, so the 3D look, the jump poses and the joystick feel are not checked on screen here.
 - The APK installs and the update flow was tested on a Linux build, not on an Android device.
 - No multiplayer code yet, no saving, no combat, no NPCs.
