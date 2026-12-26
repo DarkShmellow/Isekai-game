@@ -1,0 +1,53 @@
+# Isekai MMO — foundation prototype
+
+Godot 4.8 project for the online 3D isekai fantasy MMORPG.
+Milestone 1: one island you can walk, run and jump around in third person, on PC and on a phone.
+
+The old single-player game "Another World" lives in `../godot` and is not changed by this project.
+
+## Run it
+
+- Editor: open `project.godot` in Godot 4.8 and press Play. Main scene: `boot.tscn` (loads `main.tscn`).
+- Command line (this is also the headless test command):
+
+```
+godot --headless --path . --import
+godot --headless --path . --script res://tests/test_foundation.gd
+```
+
+`-- --touch` on the command line forces the touch controls on a PC (mouse acts as one finger).
+
+## Controls
+
+- PC: WASD or arrows move, Shift run, Space jump, mouse looks, mouse wheel zooms, Esc frees the mouse (click to capture again).
+- Phone: left stick moves, drag anywhere else to turn the camera, RUN toggles walk / run, JUMP jumps.
+
+## What is in it
+
+- `main.tscn` — root scene: World, Player, PlayerInput, UI. Only `scripts/core/game.gd` connects all of them.
+- `scripts/world/` — `world.gd` (sky, sun, fog, water, spawn), `terrain.gd` (island heightmap mesh + collision), `prop_scatter.gd` (trees and rocks).
+- `scripts/player/` — `player.gd` (movement simulation), `player_avatar.gd` (anime character visual), `camera_rig.gd` (third-person camera).
+- `scripts/core/player_input.gd` — keyboard, mouse and touch intent.
+- `scripts/ui/touch_controls.gd` — on-screen stick and buttons.
+- `scripts/character/` — `mazat_char.gd`, copied from Another World: anime character with real idle / walk / run clips (`anim/loco.res`, Quaternius Universal Animation Library, CC0).
+- `scripts/core/updater.gd` — in-game updater; `scripts/core/boot.gd` + `boot.tscn` — entry scene; `version.json` — latest version for the updater.
+- `tests/test_foundation.gd` — headless checks (53 checks).
+- `tools/render_map.gd` — dev tool that draws a top-down map picture (works headless).
+- `docs/world_map_preview.png` — picture made by that tool for seed 20261225.
+- `DEVLOG.md` — what is done, what is unfinished, what is next.
+
+## Updates in the game
+
+- Isekai MMO has its own updater, separate from Another World. It checks `mmo/version.json` on GitHub (`main` branch) at start.
+- If `version` is higher than the version in the app, it downloads the small patch file `pck` (a `.pck` kept in the repo under `mmo/updates/`), checks `pck_sha256` and `pck_size`, and saves it in `user://updates/v<version>.pck`.
+- A small panel at the top shows the download progress. When it is done, close the game and open it again: the new patch loads before the game starts.
+- No internet: the game starts as usual and tries again later (every 2 minutes).
+- `scripts/core/updater.gd` is the updater (autoload `Updater`). `BUILT_VERSION` there is the version built into the APK; bump it for every new full APK.
+- `scripts/core/boot.gd` (`boot.tscn`) is the small entry scene; it loads `main.tscn` (real game) after the patch is loaded. A patch cannot change `boot.gd` or `updater.gd`.
+- Make a patch with `tools/make_mmo_patch.sh <N>` (from the workspace root). Then put `mmo/updates/v<N>.pck` in the repo and set `version`, `pck`, `pck_sha256`, `pck_size` in `mmo/version.json`.
+
+## Known limits
+
+- Not tested on a phone screen. This sandbox has no GPU or display, so the 3D look is not checked on screen here.
+- The APK installs and the update flow was tested on a Linux build, not on an Android device.
+- No multiplayer code yet, no saving, no combat, no NPCs.

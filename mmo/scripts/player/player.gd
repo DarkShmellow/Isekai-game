@@ -1,0 +1,112 @@
+class_name Player
+extends CharacterBody3D
+# Third-person player controller. Simulation only: input intent in, physics state out.
+# Visuals live in PlayerAvatar, the camera lives in CameraRig.
+# This script has no input or render code, so later the same logic can run on a server.
+
+signal jumped
+signal landed
+
+@export_group("Movement")
+@export var walk_speed := 2.2		# m/s, matches the walk clip speed
+@export var run_speed := 6.5		# m/s, matches the run clip speed
+@export var acceleration := 26.0
+@export var air_acceleration := 7.0
+@export var deceleration := 32.0
+@export var turn_speed := 12.0
+
+@export_group("Vertical")
+@export var jump_height := 1.5		# meters
+@export var gravity := 22.0
+@export var jump_buffer_time := 0.12
+@export var fall_limit := -25.0
+
+# Set by Game (or left null in tests).
+var input: PlayerInput
+var camera_rig: CameraRig
+
+# Intent (camera-relative). x = strafe right, y = forward. Length 0..1.
+var move_intent := Vector2.ZERO
+var run_intent := false
+
+# Output state (read by avatar and camera).
+var facing_yaw := 0.0
+var horizontal_speed := 0.0
+var state: StringName = &"idle"		# idle | walk | run | air
+
+var _jump_buffer := 0.0
+
+func _ready() -> void:
+	if camera_rig == null:
+		camera_rig = get_node_or_null("CameraRig") as CameraRig
+
+# Put the player at a world position and clear motion (spawn, respawn).
+func teleport(pos: Vector3) -> void:
+	global_position = pos
+	velocity = Vector3.ZERO
+	_jump_buffer = 0.0
+	horizontal_speed = 0.0
+	state = &"idle"
+
+# Ask for a jump. It fires on the next physics step if the player is on the floor,
+# and stays queued for a short time so a slightly early press still works on landing.
+func queue_jump() -> void:
+	_jump_buffer = jump_buffer_time
+
+func _physics_process(delta: float) -> void:
+	if input != null:
+		move_intent = input.move_vector()
+		run_intent = input.run_wanted()
+		if input.consume_jump():
+			queue_jump()
+	_jump_buffer = maxf(_jump_buffer - delta, 0.0)
+
+	var on_floor := is_on_floor()
+	var yaw := camera_rig.yaw if camera_rig != null else 0.0
+	var forward := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+	var wish := right * move_intent.x + forward * move_intent.y
+	var wish_len := minf(wish.length(), 1.0)
+	if wish_len > 0.001:
+		wish = wish.normalized()
+	var want_run := run_intent and wish_len > 0.05
+	var max_speed := (run_speed if want_run else walk_speed) * wish_len
+
+	# Horizontal motion: accelerate toward the wish velocity, or slow down when idle.
+	var horiz := Vector3(velocity.x, 0.0, velocity.z)
+	var rate := acceleration if on_floor else air_acceleration
+	if wish_len < 0.001:
+		rate = deceleration if on_floor else air_acceleration * 0.35
+	horiz = horiz.move_toward(wish * max_speed, rate * delta)
+	velocity.x = horiz.x
+	velocity.z = horiz.z
+
+	# Vertical motion: jump from the floor, gravity in the air.
+	if on_floor:
+		if _jump_buffer > 0.0:
+			_jump_buffer = 0.0
+			velocity.y = sqrt(2.0 * gravity * jump_height)
+			jumped.emit()
+		else:
+			velocity.y = minf(velocity.y, 0.0)
+	else:
+		velocity.y -= gravity * delta
+
+	# Turn the body toward the move direction.
+	if wish_len > 0.001:
+		facing_yaw = lerp_angle(facing_yaw, atan2(wish.x, wish.z), clampf(turn_speed * delta, 0.0, 1.0))
+
+	var was_on_floor := on_floor
+	move_and_slide()
+
+	horizontal_speed = Vector2(velocity.x, velocity.z).length()
+	if not is_on_floor():
+		state = &"air"
+	elif horizontal_speed > (walk_speed + run_speed) * 0.5:
+		state = &"run"
+	elif horizontal_speed > 0.25:
+		state = &"walk"
+	else:
+		state = &"idle"
+	if is_on_floor() and not was_on_floor:
+		landed.emit()
