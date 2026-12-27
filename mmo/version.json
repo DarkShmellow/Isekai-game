@@ -1,9 +1,9 @@
 {
-  "version": 7,
+  "version": 8,
   "date": "2026-12-27",
-  "commit": "Village_Update_007",
-  "note": "Village Update 007: lower air speed and softer air momentum (ground movement unchanged) and a larger two-storey villager house with two floors, a real staircase, compact bathroom, front and back doors, windows and separate reusable furniture.",
-  "pck": "updates/v7.pck",
-  "pck_sha256": "497c8bbf27d69e7d2524ce271a5794d6a29ce15aeca69f1cb7e4af74d5b1b958",
-  "pck_size": 251544
+  "commit": "Village_Update_008",
+  "note": "Village Update 008: first-person camera and mobile Shift Lock camera with smooth switches and two new top-right touch buttons (3P/1P and LOCK), fixed the two-storey house back door that spun 360 degrees (now turns the short way 100 degrees), and the staircase is now an independent reusable scene with its own collision, same look and placement.",
+  "pck": "updates/v8.pck",
+  "pck_sha256": "4279ebeb8d1d11a59d0236793be464a5c5f645bbfe0ed202364e658f8c139d7a",
+  "pck_size": 258168
 }

@@ -23,12 +23,14 @@ signal state_changed(is_open: bool)
 
 var is_open := false
 var _tween: Tween
+var _angle := 0.0		# continuous leaf angle in radians (not wrapped), so the tween never takes a long way round
 
 func _ready() -> void:
 	add_to_group("interactable")
 	add_to_group("doors")
 	_build_leaf()
-	rotation.y = deg_to_rad(closed_angle_deg)
+	_angle = deg_to_rad(closed_angle_deg)
+	rotation.y = wrapf(_angle, -PI, PI)
 
 # World point at the middle of the door leaf (for interaction range checks).
 func center_global() -> Vector3:
@@ -70,11 +72,19 @@ func _set_open(want_open: bool) -> void:
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
 	var target := deg_to_rad(closed_angle_deg + open_angle_deg) if is_open else deg_to_rad(closed_angle_deg)
+	# Turn a plain float angle and copy it to rotation.y. Tweening rotation.y directly
+	# breaks when the target passes 180 degrees (for example a door on the -Z wall that
+	# opens to 280 degrees): the Euler value wraps to the negative side and the leaf
+	# spins the long way round (a full 360 degrees). The float keeps going the short way.
 	_tween = create_tween()
 	_tween.set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
 	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_tween.tween_property(self, "rotation:y", target, open_time)
+	_tween.tween_method(_set_angle, _angle, target, open_time)
 	state_changed.emit(is_open)
+
+func _set_angle(a: float) -> void:
+	_angle = a
+	rotation.y = wrapf(a, -PI, PI)
 
 func _build_leaf() -> void:
 	var w := leaf_width

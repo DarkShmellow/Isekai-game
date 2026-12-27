@@ -3,11 +3,15 @@ extends Control
 # On-screen controls for phones, drawn in code (no textures):
 #   left stick  = move     drag elsewhere = turn the camera
 #   JUMP button = jump     RUN button = toggle walk / run     USE button = door / use
+#   top-right 3P/1P button = switch third-person / first-person camera
+#   top-right LOCK button  = Shift Lock camera on / off (amber when on)
 # Every finger (touch index) is tracked on its own, so several fingers work together.
 
 signal look(delta: Vector2)
 signal jump
 signal interact
+signal view_toggled
+signal lock_toggled
 
 const MOUSE_ID := 100000	# mouse acts as one extra finger, for testing touch mode on a PC
 
@@ -15,12 +19,16 @@ var move := Vector2.ZERO	# stick output, length 0..1
 var run_toggled := false
 var interact_active := false	# true when a door or other usable thing is in reach
 var blocked := false			# true while the settings menu is open
+var view_on := false			# first-person camera is on (shown on the 3P/1P button)
+var lock_on := false			# Shift Lock is on (amber button + text)
 
 var _stick_touch := -1
 var _look_touch := -1
 var _jump_touch := -1
 var _run_touch := -1
 var _interact_touch := -1
+var _view_touch := -1
+var _lock_touch := -1
 var _look_last := Vector2.ZERO
 
 func _ready() -> void:
@@ -48,6 +56,23 @@ func interact_center() -> Vector2:
 	var r := button_radius()
 	return jump_center() + Vector2(0.0, -r * 2.8)
 
+# Camera buttons in the top-right corner (away from the joystick and the action buttons).
+func view_center() -> Vector2:
+	var r := button_radius()
+	return Vector2(size.x - 24.0 - r, 24.0 + r)
+
+func lock_center() -> Vector2:
+	var r := button_radius()
+	return view_center() + Vector2(-r * 2.6, 0.0)
+
+# Called by Game: shows the current camera mode on the buttons and the mode text.
+func set_camera_state(first_person: bool, shift_lock: bool) -> void:
+	if view_on == first_person and lock_on == shift_lock:
+		return
+	view_on = first_person
+	lock_on = shift_lock
+	queue_redraw()
+
 # The settings menu is open: let go of every finger and ignore input until it closes.
 func set_blocked(want: bool) -> void:
 	if blocked == want:
@@ -59,6 +84,8 @@ func set_blocked(want: bool) -> void:
 		_jump_touch = -1
 		_run_touch = -1
 		_interact_touch = -1
+		_view_touch = -1
+		_lock_touch = -1
 		move = Vector2.ZERO
 		queue_redraw()
 
@@ -86,7 +113,8 @@ func _input(event: InputEvent) -> void:
 		_drag(MOUSE_ID, mm.position, mm.relative)
 
 func _press(index: int, pos: Vector2) -> void:
-	if _stick_touch == index or _look_touch == index or _jump_touch == index or _run_touch == index or _interact_touch == index:
+	if _stick_touch == index or _look_touch == index or _jump_touch == index or _run_touch == index \
+			or _interact_touch == index or _view_touch == index or _lock_touch == index:
 		return
 	if _stick_touch < 0 and pos.distance_to(stick_home()) <= stick_radius() * 1.5:
 		# the stick stays with the first finger that grabbed it
@@ -103,6 +131,14 @@ func _press(index: int, pos: Vector2) -> void:
 	elif pos.distance_to(interact_center()) <= button_radius() * 1.25:
 		_interact_touch = index
 		interact.emit()
+		queue_redraw()
+	elif pos.distance_to(view_center()) <= button_radius() * 1.25:
+		_view_touch = index
+		view_toggled.emit()
+		queue_redraw()
+	elif pos.distance_to(lock_center()) <= button_radius() * 1.25:
+		_lock_touch = index
+		lock_toggled.emit()
 		queue_redraw()
 	else:
 		_look_touch = index
@@ -139,6 +175,12 @@ func _release(index: int) -> void:
 		queue_redraw()
 	elif index == _interact_touch:
 		_interact_touch = -1
+		queue_redraw()
+	elif index == _view_touch:
+		_view_touch = -1
+		queue_redraw()
+	elif index == _lock_touch:
+		_lock_touch = -1
 		queue_redraw()
 	if get_viewport() != null:
 		get_viewport().set_input_as_handled()
@@ -188,6 +230,26 @@ func _draw() -> void:
 	draw_circle(uc, br, use_col)
 	draw_arc(uc, br, 0.0, TAU, 40, Color(1, 1, 1, (0.65 if interact_active else 0.4) * dim), 3.0, true)
 	_draw_label(font, "USE", uc, 20, dim)
+	# camera view button (top-right): blue and "1P" in first person, dim "3P" in third person
+	var vc := view_center()
+	var view_col := Color(0.30, 0.60, 0.95, 0.62) if view_on else Color(1, 1, 1, (0.30 if _view_touch >= 0 else 0.18))
+	view_col.a *= dim
+	draw_circle(vc, br, view_col)
+	draw_arc(vc, br, 0.0, TAU, 40, Color(1, 1, 1, (0.85 if view_on else 0.65) * dim), 3.0, true)
+	_draw_label(font, "1P" if view_on else "3P", vc, 20, dim)
+	# Shift Lock button: amber when on
+	var lc := lock_center()
+	var lock_col := Color(0.95, 0.78, 0.36, 0.70) if lock_on else Color(1, 1, 1, (0.30 if _lock_touch >= 0 else 0.18))
+	lock_col.a *= dim
+	draw_circle(lc, br, lock_col)
+	draw_arc(lc, br, 0.0, TAU, 40, Color(1, 0.92, 0.70, 0.9 * dim) if lock_on else Color(1, 1, 1, 0.65 * dim), 3.0, true)
+	_draw_label(font, "LOCK", lc, 18, dim)
+	# clear mode text near the top centre
+	if font != null and (lock_on or view_on) and not blocked:
+		var mode_text := "SHIFT LOCK ON" if lock_on else "FIRST PERSON"
+		var mode_col := Color(1.0, 0.82, 0.40, 0.96) if lock_on else Color(0.66, 0.84, 1.0, 0.96)
+		draw_string_outline(font, Vector2(size.x * 0.5, 84.0), mode_text, HORIZONTAL_ALIGNMENT_CENTER, -1, 20, 4, Color(0, 0, 0, 0.75))
+		draw_string(font, Vector2(size.x * 0.5, 84.0), mode_text, HORIZONTAL_ALIGNMENT_CENTER, -1, 20, mode_col)
 
 func _draw_label(font: Font, text: String, center: Vector2, font_size: int, alpha: float = 1.0) -> void:
 	if font == null:

@@ -33,11 +33,11 @@ func _ready() -> void:
 		or "--touch" in OS.get_cmdline_user_args()
 	if _use_touch:
 		player_input.bind_touch(touch_controls)
-		_hint_base = "Left stick: move    RUN: run    JUMP: jump    USE: use    Drag: look"
+		_hint_base = "Left stick: move    RUN: run    JUMP: jump    USE: use    3P/1P: camera    LOCK: shift lock    Drag: look"
 	else:
 		touch_controls.visible = false
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		_hint_base = "WASD: move    Shift: run    Space: jump    E: use    Mouse: look    Esc: free mouse"
+		_hint_base = "WASD: move    Shift: run    Space: jump    E: use    Mouse: look    Esc: free mouse    V: camera    C: shift lock"
 	hint.text = _hint_base
 	# Graphics settings: button in the top-left corner, panel applies and saves the settings.
 	# While the panel is open, the touch controls ignore input so nothing happens behind it.
@@ -60,6 +60,15 @@ func _physics_process(_delta: float) -> void:
 	# Safety net: a player who falls out of the world goes back to the spawn point.
 	if player.global_position.y < world.kill_y:
 		player.teleport(_spawn)
+	# Camera mode buttons: 3P/1P view toggle and Shift Lock toggle (touch buttons, V / C keys).
+	var want_view := player_input.consume_view()
+	var want_lock := player_input.consume_lock()
+	if not (settings_menu != null and settings_menu.is_open):
+		if want_view:
+			camera_rig.toggle_first_person()
+		if want_lock:
+			camera_rig.toggle_shift_lock()
+	touch_controls.set_camera_state(camera_rig.is_first_person(), camera_rig.is_shift_lock())
 	_update_target()
 	if _use_touch:
 		touch_controls.interact_active = _target != null
@@ -81,8 +90,8 @@ func _update_target() -> void:
 			best_d = d
 			best = n
 	_target = best
-	# Hint line: show what E / USE does right now (open door, close door, talk to ...).
-	var want := _hint_base
+	# Hint line: show the camera mode (if special) and what E / USE does right now.
+	var want := _hint_base + _mode_suffix()
 	if _target != null and _target.has_method("interact_hint"):
 		want += "   |   " + str(_target.interact_hint())
 	if hint.text != want:
@@ -90,6 +99,14 @@ func _update_target() -> void:
 
 func get_interact_target() -> Node:
 	return _target
+
+# Extra hint text for the camera modes that change the controls.
+func _mode_suffix() -> String:
+	if camera_rig.is_shift_lock():
+		return "   |   SHIFT LOCK ON"
+	if camera_rig.is_first_person():
+		return "   |   FIRST PERSON"
+	return ""
 
 func _on_settings_open_changed(is_open: bool) -> void:
 	touch_controls.set_blocked(is_open)

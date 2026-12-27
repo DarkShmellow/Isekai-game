@@ -6,18 +6,21 @@ extends StaticBody3D
 #
 # Node layout (building structure is kept apart from furniture):
 #   TwoStoreyHouse (StaticBody3D, all collision shapes)
-#     Structure (Node3D)  walls, floors, ceiling slab, stairs, railings, roof, windows, trim
+#     Staircase (VillageStaircase scene, own StaticBody3D)  ramp, balustrade, stairwell railings
+#     Structure (Node3D)  walls, floors, ceiling slab, roof, windows, trim
 #     Furniture (Node3D)  one separate pivot per furniture object (VillageFurniture.*)
 #     Door / BackDoor / BathDoor (reusable VillageDoor scenes)
 #     Lantern lights (OmniLight3D, no shadows)
 #
-# The staircase has a smooth ramp collider with a matching visible wood ramp and tread
-# strips, so the player (CharacterBody3D) walks up and down smoothly. The upper floor
+# The staircase is a separate reusable scene with its own smooth ramp collider and a
+# matching visible wood ramp and tread strips, so the player (CharacterBody3D) walks up
+# and down smoothly. The upper floor
 # slab has a stairwell opening. The villager body capsule also fits the stairs, and
 # the nav markers (stair base, stair top, landing, upstairs) let the path graph plan
 # a route to the upper floor.
 
 const DOOR_SCENE := preload("res://scenes/village/door.tscn")
+const STAIRCASE_SCENE := preload("res://scenes/village/staircase.tscn")
 
 @export var width := 10.0
 @export var depth := 8.0
@@ -45,7 +48,6 @@ const GLASS := Color(0.24, 0.33, 0.42)
 const FLOOR_TOP := 0.06
 const SLAB_T := 0.2			# upper floor slab (also the ground floor ceiling)
 const FLOOR2_TOP := 3.4		# top of the upper floor; 3.2 m clear under the slab, 3.0 m above
-const STAIR_T := 0.2			# ramp collider thickness
 const STAIR_W := 1.2
 const STAIR_KEEP := 1.2		# distance from the back wall to the stair top
 const STAIR_FRONT := 1.2		# distance from the front wall to the stair foot
@@ -56,7 +58,6 @@ const BATH_D := 2.1			# bathroom clear depth  (z)
 const PART_T := 0.12
 const BATH_DOOR_W := 0.9
 const BATH_DOOR_H := 2.0
-const RAIL_H := 0.9
 
 # Layout numbers, filled in _configure() from the exported sizes.
 var hw := 5.0
@@ -73,6 +74,7 @@ var bath_z := -1.7
 var bath_door_x := -3.55
 
 var structure: Node3D
+var staircase: VillageStaircase
 var furniture: Node3D
 var furniture_items: Array[Node3D] = []
 var door: VillageDoor
@@ -91,7 +93,7 @@ func _ready() -> void:
 	_build_walls()
 	_build_partitions()
 	_build_floor_and_ceiling()
-	_build_stairs()
+	_build_staircase()
 	_build_trim()
 	_build_roof()
 	_build_doors()
@@ -218,47 +220,21 @@ func _build_floor_and_ceiling() -> void:
 	# back landing right of the opening
 	VillageUtil.box(structure, Vector3(ix - open_x0, SLAB_T, stair_top_z + iz), Vector3((open_x0 + ix) * 0.5, slab_cy, (-iz + stair_top_z) * 0.5), slab_col, true)
 
-func _build_stairs() -> void:
-	var run := stair_bot_z - stair_top_z
-	var rise := FLOOR2_TOP
-	var ramp_len := sqrt(run * run + rise * rise)
-	var angle := atan2(rise, run)
-	var normal := Vector3(0.0, cos(angle), sin(angle))
-	var deg := rad_to_deg(angle)
-	var mid := Vector3(stair_cx, rise * 0.5, (stair_top_z + stair_bot_z) * 0.5)
-	# smooth ramp collider + visible wood ramp (top surface runs from the ground to the upper floor)
-	VillageUtil.box(structure, Vector3(STAIR_W, STAIR_T, ramp_len), mid - normal * (STAIR_T * 0.5), floor_color.lightened(0.08), true, Vector3(deg, 0.0, 0.0))
-	# tread strips on the ramp surface (visual only, flush) so it reads as a staircase
-	var steps := 16
-	for i in range(1, steps):
-		var f := float(i) / float(steps)
-		var p := Vector3(stair_cx, f * rise, stair_bot_z + (stair_top_z - stair_bot_z) * f) + normal * 0.014
-		VillageUtil.box(structure, Vector3(STAIR_W - 0.02, 0.028, 0.07), p, trim_color.lightened(0.12), false, Vector3(deg, 0.0, 0.0))
-	# balustrade on the open (left) side of the stairs, following the slope. It is cut back
-	# 0.35 m at the foot (up-slope) so its tilted end does not stick out into the floor in
-	# front of the stairs (the villager body and the player walk past it freely).
-	var bx := stair_x0 - 0.05
-	var up_slope := Vector3(0.0, sin(angle), -cos(angle))
-	var bal_len := ramp_len - 0.7
-	var bal_base := mid + up_slope * 0.35 + Vector3(bx - stair_cx, 0.0, 0.0)
-	VillageUtil.box(structure, Vector3(0.09, 0.9, bal_len), bal_base + normal * (0.9 * 0.5), wall_color.darkened(0.05), true, Vector3(deg, 0.0, 0.0))
-	VillageUtil.box(structure, Vector3(0.16, 0.08, bal_len + 0.08), bal_base + normal * 0.94, trim_color, false, Vector3(deg, 0.0, 0.0))
-	# newel post at the foot of the stairs (visual only; the balustrade starts at the ramp)
-	VillageUtil.box(structure, Vector3(0.14, 1.0, 0.14), Vector3(bx, 0.5, stair_bot_z + 0.05), trim_color)
-	# upper floor railings around the stairwell opening
-	var rz_len := OPEN_Z1 - stair_top_z
-	var rx := open_x0 - 0.04
-	var rail_col := wall_color.darkened(0.05)
-	VillageUtil.box(structure, Vector3(0.08, RAIL_H, rz_len), Vector3(rx, FLOOR2_TOP + RAIL_H * 0.5, (OPEN_Z1 + stair_top_z) * 0.5), rail_col, true)
-	VillageUtil.box(structure, Vector3(0.15, 0.08, rz_len + 0.1), Vector3(rx, FLOOR2_TOP + RAIL_H + 0.04, (OPEN_Z1 + stair_top_z) * 0.5), trim_color)
-	var fz_len := ix - open_x0
-	var fz := OPEN_Z1 + 0.04
-	VillageUtil.box(structure, Vector3(fz_len, RAIL_H, 0.08), Vector3((open_x0 + ix) * 0.5, FLOOR2_TOP + RAIL_H * 0.5, fz), rail_col, true)
-	VillageUtil.box(structure, Vector3(fz_len + 0.1, 0.08, 0.15), Vector3((open_x0 + ix) * 0.5, FLOOR2_TOP + RAIL_H + 0.04, fz), trim_color)
-	# railing posts (visual)
-	for pz in [stair_top_z + 0.15, OPEN_Z1 - 0.1]:
-		VillageUtil.box(structure, Vector3(0.17, RAIL_H + 0.02, 0.17), Vector3(rx, FLOOR2_TOP + RAIL_H * 0.5, pz), trim_color)
-	VillageUtil.box(structure, Vector3(0.17, RAIL_H + 0.02, 0.17), Vector3(ix - 0.12, FLOOR2_TOP + RAIL_H * 0.5, fz), trim_color)
+func _build_staircase() -> void:
+	# The staircase is an independent reusable scene with its own collision. Its origin is
+	# the foot of the ramp; the house only places it. Dimensions and looks are unchanged.
+	staircase = STAIRCASE_SCENE.instantiate() as VillageStaircase
+	staircase.name = "Staircase"
+	staircase.width = STAIR_W
+	staircase.run = stair_bot_z - stair_top_z
+	staircase.rise = FLOOR2_TOP
+	staircase.opening_pad = OPEN_PAD
+	staircase.opening_len = OPEN_Z1 - stair_top_z
+	staircase.floor_color = floor_color
+	staircase.wall_color = wall_color
+	staircase.trim_color = trim_color
+	staircase.position = Vector3(stair_cx, 0.0, stair_bot_z)
+	add_child(staircase)
 
 func _build_trim() -> void:
 	var out := WALL_T * 0.5 + 0.03

@@ -483,3 +483,101 @@ code was written and checked directly.
   count is now 2019 of the 2100 test budget. No real phone FPS has been measured.
 - The older larger request also listed first-person camera and Shift Lock; those were not
   part of update 7 and are still open in `pending_additions.md`.
+
+## Milestone 2.9 (Village_Update_008): camera modes, door fix, modular staircase
+
+Scope from the user: first-person camera (earlier request), mobile Shift Lock camera
+(earlier request), fix the two-storey back door spinning 360 degrees, and separate the
+staircase from the building structure. Nothing else was changed. Helper agents are
+web-research only (no file or shell tools), so all work was done directly.
+
+### What changed
+
+- `scripts/player/camera_rig.gd`: three modes (`THIRD`, `FIRST`, `SHIFT_LOCK`).
+  - FIRST: camera at the character's eye level (1.62 m; the rig node rises from 1.5 to
+    1.62), spring arm length goes to 0, avatar hidden so the head can never clip into the
+    camera. Look (mouse / touch) works as before. Zoom is ignored in first person.
+  - SHIFT_LOCK: same behind-character orbit camera; character always faces the camera's
+    horizontal direction and moves relative to it.
+  - Mode changes blend smoothly (`mode_blend_speed` 5.0, about 0.2 s; spring length and
+    rig height lerp, avatar hides below blend 0.5). `toggle_first_person()` and
+    `toggle_shift_lock()` never leave both on: turning one on from the other switches.
+  - Third-person camera, SpringArm collision, zoom and pitch limits are unchanged.
+- `scripts/player/player.gd`: in FIRST / SHIFT_LOCK the character turns toward
+  `camera_rig.yaw + PI` (the camera forward direction) also when idle or strafing.
+  Normal third-person still turns to the move direction. Movement math is unchanged
+  (already camera-relative through `camera_rig.yaw`).
+- `scripts/ui/touch_controls.gd`: two new top-right buttons, `3P/1P` (blue and `1P` in
+  first person) and `LOCK` (amber when on). Clear mode text near the top centre
+  ("FIRST PERSON" blue / "SHIFT LOCK ON" amber). New signals `view_toggled`,
+  `lock_toggled`; state `view_on`, `lock_on` set by Game each physics step through
+  `set_camera_state()`. The buttons sit 2.6 button radii apart, away from the joystick,
+  RUN, JUMP, USE and the SETTINGS button.
+- `scripts/core/player_input.gd`: latches + `consume_view()` / `consume_lock()`; V and C
+  keys on PC; connected to the two touch buttons.
+- `scripts/core/game.gd`: applies the latches (not while the settings panel is open),
+  keeps the touch buttons in sync with the camera mode, and adds the mode text to the
+  hint line. Hint base text lists the new controls.
+- `scripts/world/village/door.gd`: tween a continuous float angle with `tween_method`
+  and copy it to `rotation.y` (wrapped) instead of tweening `rotation:y`. Root cause
+  confirmed in the real game: the closed 180 degree leaf reads as -180 degree, so the old
+  tween went -180 -> +280 = 460 degrees (one full 360 spin plus the intended 100). New
+  code sweeps exactly 100 degrees. All doors use this script; the public API is unchanged.
+- `scripts/world/village/village_staircase.gd` (new, class `VillageStaircase`, extends
+  `StaticBody3D`) + `scenes/village/staircase.tscn` (new): the staircase is now its own
+  scene with its own collision body. Origin = foot centre of the ramp; exports `width`,
+  `run`, `rise`, `steps`, `with_upper_railings`, `opening_pad`, `opening_len` and colours.
+  Same geometry code as before (ramp collider + wood ramp, 15 tread strips, balustrade,
+  newel, 4 stairwell rail parts, 3 posts = 26 meshes, 4 colliders). Still one smooth ramp;
+  no individual-step traversal.
+- `scripts/world/village/two_storey_house.gd`: `_build_stairs()` removed; `_build_staircase()`
+  instantiates the reusable scene at the same position (`stair_cx`, 0, `stair_bot_z`) with
+  the same size and colours, under the house as `Staircase` (not under `Structure`).
+  House position, plan, slab opening, markers and nav points are unchanged.
+- Tests: `tests/test_foundation.gd` new section M (54 new checks) and one relabelled
+  update 7 check (structure no longer includes the stairs). Docs: README, VILLAGE.md,
+  DEVLOG.md, pending_additions.md. New mockup picture `docs/camera_modes_preview.png`
+  (drawn from the code, not a screenshot).
+
+### Checks run
+
+- `--import`: exit 0.
+- `tests/test_foundation.gd --fixed-fps 60`: **349 passed, 0 failed**, exit 0.
+  Report: houses=5 stalls=3 fences=23 barrels=5 carts=2 meshes=2019 shapes=510 (same as
+  update 7; the staircase moved to its own body, so the count did not change).
+  New checks cover: third person default; V and 3P/1P first person; eye-level camera;
+  avatar hidden; camera-relative strafe and facing lock in first person; jump and landing
+  in first person; touch drag in first person and Shift Lock; smooth first-to-third move
+  (0.39 m after 2 frames, not a jump); normal third person unchanged; LOCK button turns
+  Shift Lock on/off, indicator, hint text, camera behind character, camera-relative move,
+  facing lock, rotates with touch and stays behind; FIRST <-> SHIFT_LOCK switches; touch
+  buttons fit and do not overlap the joystick / RUN / JUMP / USE / SETTINGS at 1280x720,
+  720x1280, 800x480 and 2400x1080.
+  Door: back door starts at 180, opens 100.0 degrees total (not 360/460), one way, max
+  5.2 degrees per frame, stops at 280 (inside the house), closes 100.0 degrees back one
+  way, blocks when closed and clear when open; front, bathroom and a small house door
+  still reach their open and closed angles.
+  Staircase: separate scene and `StaticBody3D`, own colliders (4), not under Structure or
+  Furniture, same position/size/rise/railings and 26 meshes, ramp ray hits the staircase
+  body at half height; a fresh staircase scene placed alone away from the house builds,
+  collides and has 26 meshes. Existing houses, 8 villagers and graphics settings are
+  still present; all earlier checks (movement, air, stairs walk, doors, villagers,
+  settings) still pass.
+- Probe runs (deleted): old-style tween in the real game swept 460.0 degrees on the back
+  door (root cause confirmed); the new door sweeps 100.0 degrees. Standalone door probe
+  and AnimatableBody3D probe used for the root cause.
+- Smoke run `--headless --fixed-fps 60 --quit-after 240`: exit 0, `ISEKAI_READY`, no
+  script errors.
+- Patch v8 built with `tools/make_mmo_patch.sh 8`: 258168 bytes, sha256
+  4279ebeb8d1d11a59d0236793be464a5c5f645bbfe0ed202364e658f8c139d7a; `version.json` set to 8.
+  `export_presets.cfg` restored after the build (not in the repo or zip).
+
+### Not verified / known issues
+
+- No GPU, display or phone here: first-person view, Shift Lock view, the smooth camera
+  blends, the new touch buttons and their labels have NOT been seen on a screen or felt
+  with fingers. They were checked by headless physics, real input events and layout
+  numbers at four screen sizes only.
+- No individual-step stair walking (the user asked to keep it as a smooth ramp for now).
+- Villager walker still does not climb stairs; no villager lives in house_6.
+- Camera modes are not saved between sessions (not requested).

@@ -1,7 +1,7 @@
 class_name PlayerInput
 extends Node
 # Turns keyboard, mouse and on-screen touch controls into one intent stream for the
-# player (move, run, jump) and the camera (look, zoom).
+# player (move, run, jump, camera mode buttons) and the camera (look, zoom).
 # Nothing here changes the game state directly.
 
 const STICK_DEADZONE := 0.15	# stick tilt under this value is ignored
@@ -12,6 +12,8 @@ var _look := Vector2.ZERO			# look delta in pixels, used once by the camera
 var _zoom := 0.0
 var _jump_latch := false
 var _interact_latch := false
+var _view_latch := false		# switch third-person / first-person (V key or 3P/1P button)
+var _lock_latch := false		# Shift Lock on / off (C key or LOCK button)
 
 func bind_touch(controls: TouchControls) -> void:
 	touch = controls
@@ -19,6 +21,8 @@ func bind_touch(controls: TouchControls) -> void:
 	controls.look.connect(_on_touch_look)
 	controls.jump.connect(_on_touch_jump)
 	controls.interact.connect(_on_touch_interact)
+	controls.view_toggled.connect(_on_touch_view)
+	controls.lock_toggled.connect(_on_touch_lock)
 
 func _on_touch_look(d: Vector2) -> void:
 	add_look(d)
@@ -29,12 +33,20 @@ func _on_touch_jump() -> void:
 func _on_touch_interact() -> void:
 	_interact_latch = true
 
+func _on_touch_view() -> void:
+	_view_latch = true
+
+func _on_touch_lock() -> void:
+	_lock_latch = true
+
 # Forget any pending look, zoom, jump or use (for example when a menu opens).
 func reset_pending() -> void:
 	_look = Vector2.ZERO
 	_zoom = 0.0
 	_jump_latch = false
 	_interact_latch = false
+	_view_latch = false
+	_lock_latch = false
 
 # Add a look delta in pixels (mouse movement or finger drag).
 func add_look(d: Vector2) -> void:
@@ -60,6 +72,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var key := event as InputEventKey
 		if key.physical_keycode == KEY_E or key.physical_keycode == KEY_F or key.keycode == KEY_E or key.keycode == KEY_F:
 			_interact_latch = true
+		elif key.physical_keycode == KEY_V or key.keycode == KEY_V:
+			_view_latch = true
+		elif key.physical_keycode == KEY_C or key.keycode == KEY_C:
+			_lock_latch = true
 
 # Move direction in camera space: x = strafe right, y = forward. Length 0..1.
 # The touch stick gives a direction only: even a small tilt near the center walks at
@@ -88,6 +104,16 @@ func consume_interact() -> bool:
 	var i := _interact_latch
 	_interact_latch = false
 	return i
+
+func consume_view() -> bool:
+	var v := _view_latch
+	_view_latch = false
+	return v
+
+func consume_lock() -> bool:
+	var l := _lock_latch
+	_lock_latch = false
+	return l
 
 func consume_look() -> Vector2:
 	var l := _look

@@ -1,6 +1,7 @@
 class_name Player
 extends CharacterBody3D
-# Third-person player controller. Simulation only: input intent in, physics state out.
+# Player controller (third-person, first-person and Shift Lock all use this one body).
+# Simulation only: input intent in, physics state out.
 # Visuals live in PlayerAvatar, the camera lives in CameraRig.
 # This script has no input or render code, so later the same logic can run on a server.
 
@@ -107,8 +108,13 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.y -= gravity * delta
 
-	# Turn the body toward the move direction (slower in the air).
-	if moving:
+	# Turn the body. In first-person and Shift Lock the character always faces the camera's
+	# horizontal direction (camera forward = yaw + PI in facing_yaw terms), also when idle
+	# or strafing. In normal third-person it turns toward the move direction (slower in the air).
+	if camera_rig != null and camera_rig.locks_facing():
+		var cf := turn_speed if on_floor else air_turn_speed
+		facing_yaw = lerp_angle(facing_yaw, yaw + PI, clampf(cf * delta, 0.0, 1.0))
+	elif moving:
 		var ts := turn_speed if on_floor else air_turn_speed
 		facing_yaw = lerp_angle(facing_yaw, atan2(wish.x, wish.z), clampf(ts * delta, 0.0, 1.0))
 

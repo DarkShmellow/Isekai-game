@@ -1725,7 +1725,7 @@ func run() -> void:
 				l_items_ok = false
 		check(l_items_ok, "update 7: every furniture object is an independent pivot under Furniture (%d items)" % l_th.furniture_items.size())
 		var l_st_meshes := count_meshes(l_st) if l_st != null else 0
-		check(l_st_meshes >= 100, "update 7: the structure has its own walls, floors, stairs and roof meshes (%d meshes)" % l_st_meshes)
+		check(l_st_meshes >= 100, "update 7: the structure has its own walls, floors, ceiling, windows and roof meshes (%d meshes)" % l_st_meshes)
 		# reusable furniture kinds requested: beds, chairs/tables, wardrobe, bathroom objects
 		var l_need := ["BedA", "BedB", "Table", "TableUp", "Wardrobe", "Shower", "Toilet", "Sink"]
 		var l_need_ok := true
@@ -1950,6 +1950,325 @@ func run() -> void:
 		# existing things keep working next to the new house
 		check(village.houses.size() == 5 and vl_life.npcs.size() == 8, "update 7: the five small houses and eight villagers are unchanged")
 		check(game.get_node_or_null("Player/CameraRig") != null and game.get_node_or_null("UI/TouchControls") != null, "update 7: camera rig and mobile controls are present")
+	# ---------- M. update 008: camera modes, back door fix, modular staircase ----------
+	var m_ui_tc: TouchControls = game.get_node("UI/TouchControls") as TouchControls
+	var m_avatar := player.get_node_or_null("Avatar") as Node3D
+	var m_cam := root.get_camera_3d()
+	var m_hint: Label = game.get_node("UI/Hint") as Label
+	# start clean: normal third person, on the spawn point
+	Input.action_release("move_forward")
+	Input.action_release("move_right")
+	rig.set_mode(CameraRig.Mode.THIRD)
+	rig.yaw = 0.0
+	rig.pitch = -0.32
+	player.teleport(world.get_spawn_position())
+	await frames(60)
+	await proc_frames(8)
+	check(rig.mode == CameraRig.Mode.THIRD and not rig.is_first_person() and not rig.is_shift_lock(), "update 8: game is in normal third-person mode by default")
+	check(m_avatar.visible and m_cam.global_position.distance_to(player.global_position) > 2.0, "update 8: third-person camera stays behind the player with the avatar visible")
+	check(not m_hint.text.contains("FIRST PERSON") and not m_hint.text.contains("SHIFT LOCK ON"), "update 8: no camera mode text in normal third person")
+
+	# temporary touch layer, bound the same way as on a phone (real signals)
+	var m_tc := TouchControls.new()
+	root.add_child(m_tc)
+	m_tc.position = Vector2.ZERO
+	m_tc.size = Vector2(1280.0, 720.0)
+	pin.bind_touch(m_tc)
+	await proc_frames(2)
+
+	# first-person: V key switches, camera sits at eye level, avatar hidden
+	var m_vkey := InputEventKey.new()
+	m_vkey.physical_keycode = KEY_V
+	m_vkey.keycode = KEY_V
+	m_vkey.pressed = true
+	root.push_input(m_vkey, true)
+	await frames(2)
+	check(rig.is_first_person() and not rig.is_shift_lock(), "update 8: V switches to first-person mode")
+	await frames(30)
+	await proc_frames(10)
+	var m_eye := player.global_position + Vector3(0.0, rig.eye_height, 0.0)
+	check(m_cam.global_position.distance_to(m_eye) < 0.08, "update 8: first-person camera sits at the character's eye level (%.3f m from the eye point)" % m_cam.global_position.distance_to(m_eye))
+	check(not m_avatar.visible, "update 8: avatar is hidden in first person, so the head cannot clip into the camera")
+	check(m_ui_tc.view_on and not m_ui_tc.lock_on and m_hint.text.contains("FIRST PERSON"), "update 8: first-person mode is shown on the touch button and the hint")
+	var m_fwd := -m_cam.global_transform.basis.z
+	check(Vector3(m_fwd.x, 0.0, m_fwd.z).normalized().dot(Vector3(-sin(rig.yaw), 0.0, -cos(rig.yaw))) > 0.95, "update 8: first-person camera looks along the camera yaw")
+	check(absf(angle_difference(player.facing_yaw, rig.yaw + PI)) < 0.12, "update 8: character faces the camera's horizontal direction in first person")
+	# camera-relative movement in first person (strafe right), character keeps facing the camera
+	Input.action_press("move_right")
+	await frames(45)
+	Input.action_release("move_right")
+	var m_md := player.global_position - m_eye
+	check(Vector3(m_md.x, 0.0, m_md.z).length() > 0.8 and Vector3(m_md.x, 0.0, m_md.z).normalized().dot(Vector3(cos(rig.yaw), 0.0, -sin(rig.yaw))) > 0.95, "update 8: first-person movement is camera-relative (strafe right)")
+	check(absf(angle_difference(player.facing_yaw, rig.yaw + PI)) < 0.15, "update 8: character keeps facing the camera while strafing in first person")
+	await frames(30)
+	# jumping still works in first person
+	player.queue_jump()
+	await frames(18)
+	check(player.state == &"air", "update 8: jumping still works in first-person mode (state %s)" % player.state)
+	await frames(110)
+	check(player.is_on_floor() and player.state == &"idle", "update 8: player lands normally in first-person mode")
+	# touch drag rotates the camera in first person
+	var m_yaw_fp := rig.yaw
+	touch_drag(31, Vector2(640.0, 320.0), Vector2(700.0, 320.0))
+	await proc_frames(3)
+	near(wrapf(rig.yaw - m_yaw_fp, -PI, PI), -60.0 * rig.look_sensitivity, 0.01, "update 8: touch drag rotates the camera in first-person mode")
+	await frames(25)
+	check(absf(angle_difference(player.facing_yaw, rig.yaw + PI)) < 0.15, "update 8: character turns with the touch-rotated camera in first person")
+
+	# smooth first-person -> third-person transition using the on-screen 3P/1P button
+	var m_cam_near_eye := m_cam.global_position.distance_to(player.global_position + Vector3(0.0, rig.eye_height, 0.0))
+	touch_tap(m_tc.view_center(), 32)
+	await frames(2)
+	var m_cam_mid := m_cam.global_position.distance_to(player.global_position + Vector3(0.0, rig.eye_height, 0.0))
+	check(rig.mode == CameraRig.Mode.THIRD, "update 8: the on-screen 3P/1P button switches back to third person")
+	check(m_cam_near_eye < 0.1 and m_cam_mid > 0.15 and m_cam_mid < rig.distance * 0.75, "update 8: first-person to third-person camera move is smooth, not an instant jump (%.2f m after 2 frames)" % m_cam_mid)
+	await frames(45)
+	await proc_frames(6)
+	check(m_cam.global_position.distance_to(player.global_position) > 2.0 and m_avatar.visible and not m_ui_tc.view_on, "update 8: normal third-person camera is restored after switching back")
+	# normal third person: character turns to the move direction (not locked to camera)
+	rig.yaw = 0.0
+	player.teleport(world.get_spawn_position())
+	await frames(30)
+	Input.action_press("move_right")
+	await frames(35)
+	Input.action_release("move_right")
+	check(absf(angle_difference(player.facing_yaw, PI * 0.5)) < 0.25 and absf(angle_difference(player.facing_yaw, rig.yaw + PI)) > 0.8, "update 8: normal third-person facing the move direction still works (not camera-locked)")
+	await frames(30)
+
+	# Shift Lock: on-screen LOCK button turns it on, camera behind the character, indicator shown
+	rig.yaw = 0.0
+	player.teleport(world.get_spawn_position())
+	await frames(30)
+	touch_tap(m_tc.lock_center(), 33)
+	await frames(3)
+	check(rig.is_shift_lock() and not rig.is_first_person(), "update 8: the on-screen LOCK button turns Shift Lock on")
+	check(m_ui_tc.lock_on and not m_ui_tc.view_on and m_hint.text.contains("SHIFT LOCK ON"), "update 8: Shift Lock is clearly indicated (amber LOCK button, mode text and hint)")
+	await frames(40)
+	var m_to_cam := m_cam.global_position - player.global_position
+	m_to_cam.y = 0.0
+	var m_face := Vector3(sin(player.facing_yaw), 0.0, cos(player.facing_yaw))
+	check(m_to_cam.length() > 1.5 and m_to_cam.normalized().dot(m_face) < -0.9, "update 8: Shift Lock camera sits behind the character")
+	check(absf(angle_difference(player.facing_yaw, rig.yaw + PI)) < 0.12, "update 8: character faces the camera direction in Shift Lock while idle")
+	# camera-relative movement in Shift Lock (strafe right), facing stays locked to the camera
+	Input.action_press("move_right")
+	await frames(45)
+	Input.action_release("move_right")
+	var m_sl_d := player.global_position - world.get_spawn_position()
+	check(Vector3(m_sl_d.x, 0.0, m_sl_d.z).length() > 0.8 and Vector3(m_sl_d.x, 0.0, m_sl_d.z).normalized().dot(Vector3(cos(rig.yaw), 0.0, -sin(rig.yaw))) > 0.95, "update 8: Shift Lock movement follows the camera direction")
+	check(absf(angle_difference(player.facing_yaw, rig.yaw + PI)) < 0.15, "update 8: character keeps facing the camera while strafing in Shift Lock")
+	await frames(20)
+	# touch drag rotates the camera in Shift Lock; character follows
+	var m_yaw_sl := rig.yaw
+	touch_drag(34, Vector2(640.0, 320.0), Vector2(580.0, 320.0))
+	await proc_frames(3)
+	near(wrapf(rig.yaw - m_yaw_sl, -PI, PI), 60.0 * rig.look_sensitivity, 0.01, "update 8: touch drag rotates the camera in Shift Lock")
+	await frames(25)
+	check(absf(angle_difference(player.facing_yaw, rig.yaw + PI)) < 0.15, "update 8: character turns with the camera after a Shift Lock touch drag")
+	# camera is still behind the character after the turn
+	var m_to_cam2 := m_cam.global_position - player.global_position
+	m_to_cam2.y = 0.0
+	check(m_to_cam2.normalized().dot(Vector3(sin(player.facing_yaw), 0.0, cos(player.facing_yaw))) < -0.9, "update 8: Shift Lock camera stays behind the character after turning")
+	# disable: back to normal third person, indicator clears
+	touch_tap(m_tc.lock_center(), 35)
+	await frames(3)
+	check(rig.mode == CameraRig.Mode.THIRD and not m_ui_tc.lock_on and not m_hint.text.contains("SHIFT LOCK ON"), "update 8: LOCK button again turns Shift Lock off and restores normal third person")
+
+	# Shift Lock and first-person work together (no conflict)
+	rig.set_mode(CameraRig.Mode.FIRST)
+	await frames(35)
+	touch_tap(m_tc.lock_center(), 36)
+	await frames(3)
+	check(rig.is_shift_lock() and not rig.is_first_person() and m_ui_tc.lock_on and not m_ui_tc.view_on, "update 8: LOCK from first person switches to Shift Lock without conflict")
+	await frames(35)
+	await proc_frames(6)
+	check(m_avatar.visible and m_cam.global_position.distance_to(player.global_position) > 2.0, "update 8: Shift Lock from first person pulls the camera back behind the character and shows the avatar")
+	touch_tap(m_tc.view_center(), 37)
+	await frames(3)
+	check(rig.is_first_person() and not rig.is_shift_lock() and m_ui_tc.view_on and not m_ui_tc.lock_on, "update 8: 3P/1P from Shift Lock switches to first person and turns Shift Lock off")
+	await frames(35)
+	await proc_frames(8)
+	check(not m_avatar.visible and m_cam.global_position.distance_to(player.global_position + Vector3(0.0, rig.eye_height, 0.0)) < 0.08, "update 8: first-person camera goes back to eye level after Shift Lock")
+	# back to normal third person for the rest of the checks
+	touch_tap(m_tc.view_center(), 38)
+	await frames(40)
+	await proc_frames(6)
+	check(rig.mode == CameraRig.Mode.THIRD and m_avatar.visible and not m_ui_tc.view_on and not m_ui_tc.lock_on, "update 8: gone back to normal third person after the camera mode checks")
+
+	# camera buttons do not overlap the joystick, action buttons or the settings button
+	var m_ui_ok := true
+	for m_sz in [Vector2(1280.0, 720.0), Vector2(720.0, 1280.0), Vector2(800.0, 480.0), Vector2(2400.0, 1080.0)]:
+		var m_pr := TouchControls.new()
+		m_pr.size = m_sz
+		var m_r := m_pr.button_radius()
+		var m_pts := {
+			"stick": m_pr.stick_home(), "jump": m_pr.jump_center(), "run": m_pr.run_center(),
+			"use": m_pr.interact_center(), "view": m_pr.view_center(), "lock": m_pr.lock_center(),
+		}
+		var m_names := m_pts.keys()
+		for m_i in m_names.size():
+			var m_p: Vector2 = m_pts[m_names[m_i]]
+			# inside the screen (touch area = 1.25 * radius, stick grab = 1.5 * radius)
+			var m_touch_r := (m_r * 1.5 if m_names[m_i] == "stick" else m_r * 1.25)
+			if m_p.x - m_touch_r < 0.0 or m_p.x + m_touch_r > m_sz.x or m_p.y - m_touch_r < 0.0 or m_p.y + m_touch_r > m_sz.y:
+				m_ui_ok = false
+				print("  touch circle off screen: ", m_names[m_i], " at ", m_p, " size ", m_sz)
+			for m_j in range(m_i + 1, m_names.size()):
+				var m_q2: Vector2 = m_pts[m_names[m_j]]
+				if m_p.distance_to(m_q2) < m_r * 2.5:
+					m_ui_ok = false
+					print("  touch buttons overlap: ", m_names[m_i], " / ", m_names[m_j], " size ", m_sz)
+			# settings button rect (top-left)
+			var m_near := Vector2(clampf(m_p.x, SettingsMenu.BTN_RECT.position.x, SettingsMenu.BTN_RECT.end.x),
+				clampf(m_p.y, SettingsMenu.BTN_RECT.position.y, SettingsMenu.BTN_RECT.end.y))
+			if m_p.distance_to(m_near) < m_touch_r + 8.0:
+				m_ui_ok = false
+				print("  touch button overlaps settings button: ", m_names[m_i], " size ", m_sz)
+		m_pr.free()
+	check(m_ui_ok, "update 8: 3P/1P and LOCK buttons do not overlap the joystick, RUN, JUMP, USE or settings button, and fit on phone screens")
+	var m_ui_btn_dist := m_ui_tc.view_center().distance_to(m_ui_tc.lock_center())
+	check(m_ui_tc.button_radius() < 80.0 and m_ui_btn_dist >= m_ui_tc.button_radius() * 2.5, "update 8: the two camera buttons are finger sized and separate on the real touch layer")
+
+	# ---- back door bug: open and close without a full 360 spin ----
+	if l_th != null:
+		var m_bd: VillageDoor = l_th.back_door
+		var m_bh := l_th.to_local(m_bd.global_position)
+		m_bd.close_door()
+		await frames(45)
+		var m_v0 := l_th.to_local(m_bd.to_global(Vector3(m_bd.leaf_width, 0.5, 0.0))) - m_bh
+		var m_prev := atan2(-m_v0.z, m_v0.x)
+		check(absf(angle_difference(m_prev, PI)) < 0.03, "update 8: back door starts closed at its 180 degree closed angle")
+		m_bd.open_door()
+		var m_sweep := 0.0
+		var m_max_step := 0.0
+		var m_mono := true
+		var m_count := 0
+		for m_i in 45:
+			await physics_frame
+			var m_v1 := l_th.to_local(m_bd.to_global(Vector3(m_bd.leaf_width, 0.5, 0.0))) - m_bh
+			var m_a := atan2(-m_v1.z, m_v1.x)
+			var m_d := wrapf(m_a - m_prev, -PI, PI)
+			m_sweep += absf(m_d)
+			m_max_step = maxf(m_max_step, absf(m_d))
+			if m_d < -0.001:
+				m_mono = false
+			if absf(m_d) > 0.0001:
+				m_count += 1
+			m_prev = m_a
+		check(m_bd.is_open and m_sweep > deg_to_rad(95.0) and m_sweep < deg_to_rad(110.0), "update 8: back door opens through the intended 100 degrees only (swept %.1f deg, no 360 spin)" % rad_to_deg(m_sweep))
+		check(m_count >= 15 and m_max_step < deg_to_rad(15.0), "update 8: back door opening is a smooth hinge turn (largest step %.1f deg per frame)" % rad_to_deg(m_max_step))
+		check(m_mono, "update 8: back door turns one way only while opening")
+		var m_vopen := l_th.to_local(m_bd.to_global(Vector3(m_bd.leaf_width, 0.5, 0.0))) - m_bh
+		var m_open_dir := Vector3(cos(deg_to_rad(280.0)), 0.0, -sin(deg_to_rad(280.0)))
+		check(Vector3(m_vopen.x, 0.0, m_vopen.z).normalized().dot(m_open_dir) > 0.995, "update 8: back door stops at the intended open angle (%.1f deg, want 280)" % rad_to_deg(atan2(-m_vopen.z, m_vopen.x)))
+		var m_open_mid := l_th.to_local(m_bd.center_global())
+		check(m_open_mid.z > -l_th.depth * 0.5 and m_open_mid.z < 0.0 and absf(m_open_mid.x) < l_th.depth, "update 8: open back door opens into the house, hinged on the correct side (local middle %s)" % m_open_mid)
+		# closing goes the short way back and stops at the doorway
+		m_bd.close_door()
+		var m_csweep := 0.0
+		var m_cmono := true
+		var m_cmax := 0.0
+		m_prev = atan2(-m_vopen.z, m_vopen.x)
+		for m_i in 45:
+			await physics_frame
+			var m_v2 := l_th.to_local(m_bd.to_global(Vector3(m_bd.leaf_width, 0.5, 0.0))) - m_bh
+			var m_a2 := atan2(-m_v2.z, m_v2.x)
+			var m_d2 := wrapf(m_a2 - m_prev, -PI, PI)
+			m_csweep += absf(m_d2)
+			m_cmax = maxf(m_cmax, absf(m_d2))
+			if m_d2 > 0.001:
+				m_cmono = false
+			m_prev = m_a2
+		check(m_csweep > deg_to_rad(95.0) and m_csweep < deg_to_rad(110.0) and m_cmono and m_cmax < deg_to_rad(15.0), "update 8: back door closes the short way back to its doorway (swept %.1f deg)" % rad_to_deg(m_csweep))
+		var m_vclosed := l_th.to_local(m_bd.to_global(Vector3(m_bd.leaf_width, 0.5, 0.0))) - m_bh
+		check(not m_bd.is_open and Vector3(m_vclosed.x, 0.0, m_vclosed.z).normalized().dot(Vector3(-1.0, 0.0, 0.0)) > 0.995, "update 8: back door is closed at its closed angle again")
+		# back door collision follows the fixed leaf: closed blocks the doorway, open is clear
+		var m_qc := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 - 1.5)), l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 + 0.6)))
+		m_qc.exclude = [terrain_rid, player.get_rid()]
+		var m_hc := pspace.intersect_ray(m_qc)
+		m_bd.open_door()
+		await frames(45)
+		var m_qo := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 - 1.5)), l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 + 0.6)))
+		m_qo.exclude = [terrain_rid, player.get_rid()]
+		var m_ho := pspace.intersect_ray(m_qo)
+		check(not m_hc.is_empty() and m_hc.get("collider") == m_bd and m_ho.is_empty(), "update 8: back door blocks the doorway closed and gives a clear way open (collision follows the leaf)")
+		m_bd.close_door()
+		await frames(45)
+		# other doors still open and close at their target angles
+		var m_other_ok := true
+		var m_checks := [[l_th.door, 100.0, 0.0], [l_th.bath_door, -100.0, 180.0], [village.houses[0].door, 100.0, 0.0]]
+		for m_dc in m_checks:
+			var m_dd: VillageDoor = m_dc[0]
+			var m_target_closed: float = m_dc[1] + m_dc[2]
+			m_dd.close_door()
+			await frames(40)
+			m_dd.open_door()
+			await frames(40)
+			var m_dv2 := m_dd.global_transform.basis.x
+			var m_exp := (m_dd.get_parent() as Node3D).global_transform.basis * Vector3(cos(deg_to_rad(m_target_closed)), 0.0, -sin(deg_to_rad(m_target_closed)))
+			if m_dd.is_open != true or m_dv2.normalized().dot(m_exp.normalized()) < 0.995:
+				m_other_ok = false
+				print("  door did not reach its open angle: ", m_dd.get_path())
+			m_dd.close_door()
+			await frames(40)
+			var m_closed_exp := (m_dd.get_parent() as Node3D).global_transform.basis * Vector3(cos(deg_to_rad(float(m_dc[2]))), 0.0, -sin(deg_to_rad(float(m_dc[2]))))
+			if m_dd.is_open or m_dd.global_transform.basis.x.normalized().dot(m_closed_exp.normalized()) < 0.995:
+				m_other_ok = false
+				print("  door did not return to its closed angle: ", m_dd.get_path())
+		check(m_other_ok, "update 8: front door, bathroom door and a small house door still open and close correctly")
+
+		# ---- staircase is an independent reusable object with its own collision ----
+		check(ResourceLoader.exists("res://scenes/village/staircase.tscn") and l_th.staircase is VillageStaircase, "update 8: staircase is its own reusable scene (VillageStaircase)")
+		var m_sc: VillageStaircase = l_th.staircase
+		if m_sc != null:
+			var m_shapes := 0
+			for m_ch in m_sc.get_children():
+				if m_ch is CollisionShape3D:
+					m_shapes += 1
+			check(m_sc.get_parent() == l_th and m_sc.get_node_or_null("Structure") == null and not l_th.structure.is_ancestor_of(m_sc) and not l_th.furniture.is_ancestor_of(m_sc), "update 8: staircase is separate from the building structure and furniture")
+			check(m_sc is StaticBody3D and m_sc.get_rid() != l_th.get_rid() and m_shapes >= 4 and m_shapes >= m_sc.shape_count, "update 8: staircase has its own physics body and its own collision shapes (%d shapes)" % m_shapes)
+			check(m_sc.position.is_equal_approx(Vector3(l_th.stair_cx, 0.0, l_th.stair_bot_z)) and is_equal_approx(m_sc.width, TwoStoreyHouse.STAIR_W) and is_equal_approx(m_sc.run, l_th.stair_bot_z - l_th.stair_top_z) and is_equal_approx(m_sc.rise, l_th.FLOOR2_TOP) and m_sc.with_upper_railings, "update 8: staircase position, size, rise and stairwell railings are unchanged")
+			check(count_meshes(m_sc) == 26, "update 8: staircase appearance is unchanged (ramp, 15 tread strips, balustrade, newel, 4 rail parts, 3 posts = %d meshes)" % count_meshes(m_sc))
+			var m_smid := l_th.to_global(Vector3(l_th.stair_cx, l_th.FLOOR2_TOP + 1.0, (l_th.stair_top_z + l_th.stair_bot_z) * 0.5))
+			var m_sbase := l_th.to_global(Vector3(l_th.stair_cx, 0.2, (l_th.stair_top_z + l_th.stair_bot_z) * 0.5))
+			var m_sq := PhysicsRayQueryParameters3D.create(m_smid, m_sbase)
+			m_sq.exclude = [terrain_rid, player.get_rid()]
+			var m_sh := pspace.intersect_ray(m_sq)
+			check(not m_sh.is_empty() and m_sh.get("collider") == m_sc and absf((m_sh["position"] as Vector3).y - (l_th.global_position.y + l_th.FLOOR2_TOP * 0.5)) < 0.35, "update 8: the stair ramp collider belongs to the staircase object and still gives a smooth surface")
+		# the scene can be dropped into another building: instantiate it alone and check it builds and collides
+		var m_st_scene := load("res://scenes/village/staircase.tscn") as PackedScene
+		if m_st_scene != null:
+			var m_tmp_sc := m_st_scene.instantiate() as VillageStaircase
+			var m_tx2 := village.position.x + 44.0
+			var m_tz2 := village.position.z
+			m_tmp_sc.position = Vector3(m_tx2, world.ground_height(m_tx2, m_tz2), m_tz2)
+			game.add_child(m_tmp_sc)
+			await frames(3)
+			var m_tmp_shapes := 0
+			for m_ch2 in m_tmp_sc.get_children():
+				if m_ch2 is CollisionShape3D:
+					m_tmp_shapes += 1
+			var m_tmid := m_tmp_sc.to_global(Vector3(0.0, m_tmp_sc.rise + 1.0, -m_tmp_sc.run * 0.5))
+			var m_tbase := m_tmp_sc.to_global(Vector3(0.0, 0.15, -m_tmp_sc.run * 0.5))
+			var m_tq := PhysicsRayQueryParameters3D.create(m_tmid, m_tbase)
+			m_tq.exclude = [terrain_rid, player.get_rid()]
+			var m_thit := pspace.intersect_ray(m_tq)
+			check(m_tmp_sc.built and m_tmp_shapes >= 4 and count_meshes(m_tmp_sc) == 26 and not m_thit.is_empty() and m_thit.get("collider") == m_tmp_sc, "update 8: staircase scene works alone (reusable in other buildings) with meshes and collision (%d shapes)" % m_tmp_shapes)
+			game.remove_child(m_tmp_sc)
+			m_tmp_sc.queue_free()
+			await frames(2)
+
+	# existing systems still present: small houses, two-storey house, villagers, graphics settings
+	var m_sm: SettingsMenu = game.get_node_or_null("UI/SettingsMenu") as SettingsMenu
+	check(village.houses.size() == 5 and village.two_storey_houses.size() == 1 and vl_life.npcs.size() == 8 and m_sm != null and m_sm.built, "update 8: existing houses, villagers and graphics settings are unchanged and still work")
+	# clean up the temporary touch layer and leave the game in normal third person
+	pin.touch = null
+	root.remove_child(m_tc)
+	m_tc.free()
+	rig.set_mode(CameraRig.Mode.THIRD)
+	rig.yaw = 0.0
+	rig.pitch = -0.32
+	player.teleport(world.get_spawn_position())
+	await frames(30)
 
 	finish()
 

@@ -23,6 +23,7 @@ mmo/
   scripts/world/village/house.gd      reusable house (walls, gable roof, chimney, doorway, hinged door, 5 furniture layouts)
   scripts/world/village/two_storey_house.gd  reusable two-storey house (ground floor, bathroom, stairs, upper floor, roof; separate Structure and Furniture nodes)
   scripts/world/village/door.gd       reusable hinged door (open/close, hinge animation, collision follows leaf)
+  scripts/world/village/village_staircase.gd  reusable staircase (own StaticBody3D: ramp collider, balustrade, optional stairwell railings)
   scripts/world/village/well.gd       reuseable well (stone ring, posts, roof, rope)
   scripts/world/village/blacksmith.gd open-front workshop (forge, chimney, anvil, workbench, trough, weapon rack, tools, ingots, crates, coal)
   scripts/world/village/market_stall.gd stall with counter, awning and goods
@@ -31,7 +32,7 @@ mmo/
   scripts/world/village/barrel.gd     barrel
   scripts/world/village/cart.gd       cart with wheels and handles
   scripts/world/village/bench.gd      plaza bench
-  scenes/village/*.tscn               small reusable scenes (one per script above, plus door.tscn)
+  scenes/village/*.tscn               small reusable scenes (one per script above, plus door.tscn and staircase.tscn)
 ```
 
 ## What is in the village
@@ -50,11 +51,18 @@ mmo/
   upper floor. Upper floor: about 8.1 x 6.5 m main room plus the back landing, 3.0 m clear
   height under the roof. Ground floor clear height under the slab is 3.2 m. Windows on both
   floors. The slab is the ground floor ceiling; the roof is the upper ceiling.
+  **Staircase (update 8):** the staircase is an independent reusable scene
+  (`scenes/village/staircase.tscn`, `VillageStaircase`) placed as `house_6/Staircase`.
+  It has its own `StaticBody3D` and colliders (ramp, balustrade, stairwell railings), its
+  origin is the foot of the ramp, and its exported `width`, `run`, `rise`, `opening_pad`
+  and `opening_len` let other buildings place it. Look, size and position are unchanged.
+  Walking over it is one smooth ramp; real single-step walking is a later task.
   **Structure and furniture are separate:** `Structure` (Node3D) holds every wall, floor,
-  slab, stair, railing, window and roof mesh; `Furniture` (Node3D) holds one separate
+  slab, window and roof mesh (not the staircase); `Furniture` (Node3D) holds one separate
   `VillageFurniture.*` pivot per item (beds, tables with chairs, wardrobe, cabinet, hearth,
   rugs, lanterns, shelf, woodpile, sack, stool, and bathroom items shower, toilet, sink).
-  All collision shapes sit on the house `StaticBody3D`. Removing a furniture item does not
+  House structure and furniture collision shapes sit on the house `StaticBody3D`; the
+  staircase keeps its own shapes on its own body. Removing a furniture item does not
   change the structure. Markers: `house_6_door`, `house_6_back_door`, `house_6_inside`,
   `house_6_stair_front`, `house_6_stair_base`, `house_6_stair_top`, `house_6_landing`,
   `house_6_upstairs`.
@@ -82,6 +90,11 @@ mmo/
   uses 180, and the open target is `closed_angle_deg + open_angle_deg`.
   The collision shape is part of the leaf, so it turns with the leaf: closed blocks the
   doorway, open leaves the doorway clear.
+- **Angle tween fix (update 8):** the door now tweens a plain float angle and copies it
+  to `rotation.y`. Before, it tweened `rotation:y` directly. A closed door at 180 degrees
+  reads back from physics as -180 degrees, so the tween went from -180 to +280: 460
+  degrees (a full 360 spin plus the intended 100). The back door of the two-storey house
+  showed this; now every door turns the short way to its open angle and back.
 - **Player use:** near a door (within 2.2 m of the leaf centre), press **E** or **F** on PC,
   or the on-screen **USE** button on a phone. `Game._update_target()` finds the nearest
   node in the group `interactable` (doors, and later chests, NPCs, signs). The USE button
@@ -274,7 +287,7 @@ Old village checks:
 10. player walks over uneven ground outside the village; height changes; stays on the ground;
 11. camera pulls in near a wall inside a house and does not sit inside the wall;
 12. rough mobile budget: 2019 meshes, 510 collision shapes in the whole world after
-   update 7 (budget 2100 / 900; budget was 1700 meshes before the two-storey house was
+   update 8 (same count; the staircase moved to its own scene) (budget 2100 / 900; budget was 1700 meshes before the two-storey house was
    added; before the house polish: 1118 / 408).
 
 Smoke run `--headless --fixed-fps 60 --quit-after 240`: exit 0, `ISEKAI_READY` printed,
@@ -307,5 +320,10 @@ no script errors.
 - The villager path graph has 52 nodes and 298 links since update 7 (two helper points
   on the west side connect the two-storey house door to the plaza).
 - Music, sounds and animated props (flapping cloth, smoke) are not included.
+- Camera modes (update 8): third person, first person (eye height 1.62 m, avatar hidden)
+  and Shift Lock (character faces the camera direction, moves relative to it). Switch
+  with V (view) and C (Shift Lock) on PC, or the top-right 3P/1P and LOCK touch buttons.
+  The modes have not been seen on a phone; layout numbers were checked at 1280x720,
+  720x1280, 800x480 and 2400x1080.
 - The APK installs the same base build; the milestones are delivered as in-game patches
-  (latest: patch v7, `mmo/updates/v7.pck`) and as source files.
+  (latest: patch v8, `mmo/updates/v8.pck`) and as source files.
