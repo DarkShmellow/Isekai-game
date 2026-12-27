@@ -14,6 +14,7 @@ signal state_changed(is_open: bool)
 @export var leaf_width := 1.36
 @export var leaf_height := 2.18
 @export var leaf_thickness := 0.08
+@export var closed_angle_deg := 0.0	# leaf rotation when closed (180 for a door on the -Z wall)
 @export var open_angle_deg := 100.0
 @export var open_time := 0.5
 @export var wood_color := Color(0.46, 0.32, 0.20)
@@ -27,7 +28,7 @@ func _ready() -> void:
 	add_to_group("interactable")
 	add_to_group("doors")
 	_build_leaf()
-	rotation.y = 0.0
+	rotation.y = deg_to_rad(closed_angle_deg)
 
 # World point at the middle of the door leaf (for interaction range checks).
 func center_global() -> Vector3:
@@ -68,7 +69,7 @@ func _set_open(want_open: bool) -> void:
 	is_open = want_open
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
-	var target := deg_to_rad(open_angle_deg) if is_open else 0.0
+	var target := deg_to_rad(closed_angle_deg + open_angle_deg) if is_open else deg_to_rad(closed_angle_deg)
 	_tween = create_tween()
 	_tween.set_process_mode(Tween.TWEEN_PROCESS_PHYSICS)
 	_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)

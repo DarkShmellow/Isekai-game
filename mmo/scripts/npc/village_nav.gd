@@ -23,6 +23,8 @@ const ANCHOR_KEYS := [
 	"spawn", "plaza", "well", "market_1", "market_2", "market_3",
 	"house_1_door", "house_2_door", "house_3_door", "house_4_door", "house_5_door",
 	"house_1_inside", "house_2_inside", "house_3_inside", "house_4_inside", "house_5_inside",
+	"house_6_door", "house_6_back_door", "house_6_inside", "house_6_stair_front", "house_6_stair_base",
+	"house_6_stair_top", "house_6_landing", "house_6_upstairs",
 	"blacksmith_door", "blacksmith_inside", "farm_gate", "farm_inside",
 	"road_north", "road_south",
 ]
@@ -67,6 +69,10 @@ func build(village: Village, exclude_rids: Array[RID] = []) -> void:
 	_add_local("road_south_mid", 0.0, 12.0)
 	_add_local("road_farm", 2.5, 17.5)
 	_add_local("plaza_mid", 0.0, 3.0)
+	# two helper points on the open ground between the inn, the blacksmith and the
+	# two-storey house (city block gap), so the new house door connects to the graph
+	_add_local("house_6_junction", -8.0, 11.5)
+	_add_local("house_6_path", -13.5, 11.9)
 	# 3. edges: the whole body must fit along the line
 	var n := points.size()
 	for i in n:
@@ -185,10 +191,13 @@ func _add_local(node_name: String, lx: float, lz: float) -> void:
 	var w := _village.to_global(Vector3(lx, ly, lz))
 	_add_node(node_name, Vector3(w.x, _village.terrain.height_at(w.x, w.z), w.z))
 
+# Ground point on the terrain, or the point's own height when it is above the terrain
+# (upper floor, stair top). Ground-floor and outdoor points are unchanged.
 func _ground(p: Vector3) -> Vector3:
 	if _village == null or _village.terrain == null:
 		return p
-	return Vector3(p.x, _village.terrain.height_at(p.x, p.z), p.z)
+	var ty := _village.terrain.height_at(p.x, p.z)
+	return Vector3(p.x, p.y if p.y > ty + 0.25 else ty, p.z)
 
 func _xz_dist(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()

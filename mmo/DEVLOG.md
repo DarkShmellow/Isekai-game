@@ -376,3 +376,110 @@ no hunger/thirst/economy, no city, terrain expansion not started.
   still in the scene (no per-object distance hiding yet).
 - All villagers share one look; no city, crafting, shop, money, saving, combat or
   multiplayer.
+
+## Milestone 2.8 — Village_Update_007 (27 Dec 2026) — DONE (headless checks pass)
+
+Goal: lower the horizontal speed and loose momentum of the player in the air (ground
+movement unchanged), and finish the larger two-storey villager house that was missing.
+Only these two changes; no new NPC behaviour, no roster change, no terrain change.
+The two suggested helper agents are web-research only (no file or shell tools), so all
+code was written and checked directly.
+
+### Created / changed
+
+- `scripts/player/player.gd`: new `air_walk_speed` 1.6 and `air_run_speed` 4.0 m/s (top
+  speed while not on the floor, RUN off / on), lower than the ground speeds 2.2 / 6.5.
+  `air_deceleration` 2.0 -> 7.0 m/s² so loose momentum drops after the stick is released
+  in the air (still softer than the ground 32). `air_acceleration` stays 6 (ground 26),
+  `air_turn_speed` stays 4 (ground 12), jump, gravity, jump buffer, poses, landing,
+  collision and all ground constants are unchanged. Holding a direction in the air now
+  settles at the air top speed; air control still steers and can never reverse at once.
+- `scripts/world/village/village_furniture.gd`: four new reusable builders: `wardrobe`
+  (1.1 x 0.6 x 2.0 m), `shower` (0.9 x 0.9 tray + two wall panels + curtain rail),
+  `toilet` (tank, bowl, lid, handle), `sink` (pedestal, basin, tap, small mirror). Each
+  is its own pivot with its own mesh parts and collider, like the existing furniture.
+- `scripts/world/village/two_storey_house.gd` (new, class `TwoStoreyHouse`, extends
+  StaticBody3D) + `scenes/village/two_storey_house.tscn` (new): 10 x 8 m, walls 6.4 m,
+  roof 2.0 m. Ground floor clear height 3.2 m (upper slab bottom) and upper floor clear
+  height 3.0 m to the wall top (roof above). Ground floor: living room + kitchen, compact
+  bathroom 2.0 x 2.1 m in the back-left corner with structure partition walls and its own
+  hinged door. Front door and back door (both hinge doors that open inward), 16 windows on
+  the two floors. Staircase: 1.2 m wide, from z +2.675 to -2.675 (run 5.35 m, rise 3.4 m,
+  about 32 degrees), visible wood ramp with tread strips, smooth ramp collider (so the
+  CharacterBody3D walks up/down without snagging on steps), balustrade on the open side,
+  newel post (visual). Upper slab is solid with a stairwell opening and railings around
+  it; the slab is also the ground floor ceiling, the roof is the upper ceiling.
+  `Structure` (Node3D) holds all structural meshes, `Furniture` (Node3D) holds one
+  separate pivot per furniture item (`furniture_items`, `furniture_named(tag)`); all
+  collision shapes belong to the house body. 20 furniture items: hearth, table with 2
+  chairs, cabinet, rug, stool, sack, woodpile, lantern, herbs, shower, toilet, sink on the
+  ground floor; 2 beds, wardrobe, table with 2 chairs, rug, shelf, 2 lanterns upstairs.
+  Four warm OmniLight3D lights (2 per floor, no shadows, range 4.6 m).
+- `scripts/world/village/village.gd`: `TWO_STOREY_PLAN` (one entry: house_6 at local
+  (-20.5, 16.5), yaw 125, door faces the plaza), `two_storey_houses` array, new build step
+  and markers `house_6_door`, `house_6_back_door`, `house_6_inside`, `house_6_stair_front`,
+  `house_6_stair_base`, `house_6_stair_top`, `house_6_landing`, `house_6_upstairs`.
+  `houses` still holds the five small houses (unchanged).
+- `scripts/world/village/door.gd`: new export `closed_angle_deg` (default 0, closed leaf
+  rotation); open target is `closed_angle_deg + open_angle_deg`, closed target is
+  `closed_angle_deg`. Existing doors behave the same. Needed for doors on the -Z wall and
+  the bathroom door (hinge at 180 degrees). Doors of the new house set their position
+  before `add_child` (AnimatableBody3D with `sync_to_physics` ignores a position set after
+  it is in the tree).
+- `scripts/npc/village_nav.gd`: new anchor keys for the house_6 markers; `_ground()` now
+  keeps a point's own height when it is more than 0.25 m above the terrain (upper floor,
+  stair top), so routes can go to the second floor; ground-level points behave as before.
+  Two helper nodes on the open ground west of the plaza (`house_6_junction` at (-8, 11.5),
+  `house_6_path` at (-13.5, 11.9)) connect the new door to the graph. Graph: 42 -> 52
+  nodes, 250 -> 298 body-clearance links, every link still passes the body capsule test.
+- `tests/test_foundation.gd`: 244 -> 295 checks (new section L), plus a `count_meshes`
+  helper. Air: ground speeds unchanged, air top speeds lower than ground, air rates lower
+  than ground, holding forward + RUN in the air drops below run speed and settles at the
+  air run speed (4.0), less distance covered in the air, releasing the stick in the air
+  drops momentum, holding forward without RUN is slower than walking, sideways air control
+  still works, ground walk/run speeds return after landing. House: scene + placement on
+  the ground, size, floor clearances, Structure/Furniture separation, every furniture item
+  is its own pivot (20 items), beds/tables+chairs/wardrobe/shower/toilet/sink exist, a
+  fresh house loses one furniture item and keeps all structure meshes, ground ceiling ray
+  hits the slab at 3.2 m, upper room ray hits the roof, stairwell opening has no slab,
+  windows on both floors (8 + 8 glass panes), three hinged doors in the group
+  `interactable`, E/USE opens the front door, player walks in and out, E closes it, back
+  door blocks when closed and is clear when open, bathroom items are inside the bathroom,
+  player walks through the bathroom door, 4 cheap interior lights, player walks up the
+  stairs to the upper floor (smooth, grounded, largest height step < 0.11 m per frame)
+  and back down, upper floor is solid, path graph has the 8 new nodes and routes from the
+  plaza to the door and up to the upper floor and back, stairs fit the villager capsule,
+  5 small houses and 8 villagers unchanged, camera rig and touch controls present.
+  Mesh budget raised from 1700 to 2100 meshes in the same check (one two-storey house was
+  added); shape budget stays 900.
+- `docs/VILLAGE.md`, `README.md`, `pending_additions.md`, `docs/village_map_preview.png`
+  (rendered again: shows the new house south-west of the plaza).
+
+### Checks run
+
+- `--import`: exit 0.
+- `tests/test_foundation.gd --fixed-fps 60`: 295 passed, 0 failed, exit 0.
+  Report: houses=5 stalls=3 fences=23 barrels=5 carts=2 meshes=2019 shapes=510 (was
+  1695 / 461; the two-storey house adds about 324 meshes and 49 shapes). Path graph:
+  52 nodes, 298 links.
+- Probe runs (deleted): stair climb trace y 0.00 -> 3.40 local while z goes 3.30 -> -2.6,
+  walk down 3.40 -> 0.00; upper floor standing check; route spawn -> house_6_door ->
+  house_6_inside -> stair_front -> stair_base -> stair_top -> landing -> upstairs and back.
+- Smoke run `--headless --fixed-fps 60 --quit-after 240`: exit 0, `ISEKAI_READY`, no
+  script errors.
+- Patch v7 built with `tools/make_mmo_patch.sh 7`: 251544 bytes, sha256
+  497c8bbf27d69e7d2524ce271a5794d6a29ce15aeca69f1cb7e4af74d5b1b958; `version.json` set to 7.
+
+### Not verified / known issues
+
+- No GPU/display/phone here: the look of the two-storey house (walls, windows, roof,
+  staircase, railings, bathroom and furniture) and the new air feel on a real phone have
+  NOT been seen or felt on a screen. The stairs, doors, rooms and navigation were checked
+  by headless physics only.
+- Villagers can plan a route to the upper floor, and the stairs fit their body capsule,
+  but `villager.gd` walks in XZ with gravity at ground level and does not climb stairs
+  yet. No villager lives in house_6 and no roster entry was changed.
+- The new house has 4 extra OmniLight3D lights (no shadows) and about 320 meshes; mesh
+  count is now 2019 of the 2100 test budget. No real phone FPS has been measured.
+- The older larger request also listed first-person camera and Shift Lock; those were not
+  part of update 7 and are still open in `pending_additions.md`.

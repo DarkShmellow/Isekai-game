@@ -14,8 +14,10 @@ signal landed
 @export var acceleration := 26.0		# ground: reach the wish speed fast (m/s per s)
 @export var deceleration := 32.0		# ground: stop fast when the stick is released
 @export var turn_speed := 12.0			# ground: body turns toward the move direction fast
+@export var air_walk_speed := 1.6		# m/s, top air speed with RUN off (lower than walk_speed)
+@export var air_run_speed := 4.0		# m/s, top air speed with RUN on (lower than run_speed)
 @export var air_acceleration := 6.0		# air: slow steering toward the wish velocity
-@export var air_deceleration := 2.0		# air: slow loss of momentum with no input
+@export var air_deceleration := 7.0		# air: momentum drops when the stick is released (still softer than ground)
 @export var air_turn_speed := 4.0		# air: body turns toward a new direction slowly
 
 @export_group("Vertical")
@@ -75,12 +77,17 @@ func _physics_process(delta: float) -> void:
 		wish = wish / wish_len
 	# Speed is fixed: RUN on = full run speed, RUN off = walk speed.
 	# A small stick tilt near the center still walks, so a phone stick gives no speed advantage.
+	# In the air the top speed is lower (air_walk_speed / air_run_speed), so holding a
+	# direction in the air never gives full ground speed. Ground speeds are unchanged.
 	var want_run := run_intent and moving
 	var max_speed := run_speed if want_run else walk_speed
+	if not on_floor:
+		max_speed = air_run_speed if want_run else air_walk_speed
 
 	# Horizontal motion: accelerate toward the wish velocity, or slow down when idle.
-	# Ground and air use separate rates. In the air the rate is low, so old momentum
-	# is kept and a direction change takes much longer (no instant midair reversal).
+	# Ground and air use separate rates. In the air the rate is low, so the player can
+	# steer and adjust the direction, but cannot reverse at once. The air slow-down without
+	# input is higher than before, so loose momentum is reduced after the stick is released.
 	var horiz := Vector3(velocity.x, 0.0, velocity.z)
 	var rate := acceleration if on_floor else air_acceleration
 	if not moving:

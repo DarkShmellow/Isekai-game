@@ -21,6 +21,7 @@ mmo/
   scripts/world/village/village_util.gd  shared materials; box/cylinder + exact collision helpers
   scripts/world/village/village_furniture.gd  shared furniture builders for house and workshop interiors
   scripts/world/village/house.gd      reusable house (walls, gable roof, chimney, doorway, hinged door, 5 furniture layouts)
+  scripts/world/village/two_storey_house.gd  reusable two-storey house (ground floor, bathroom, stairs, upper floor, roof; separate Structure and Furniture nodes)
   scripts/world/village/door.gd       reusable hinged door (open/close, hinge animation, collision follows leaf)
   scripts/world/village/well.gd       reuseable well (stone ring, posts, roof, rope)
   scripts/world/village/blacksmith.gd open-front workshop (forge, chimney, anvil, workbench, trough, weapon rack, tools, ingots, crates, coal)
@@ -40,6 +41,23 @@ mmo/
   hearth with cauldron, rug, glowing wall lantern, woodpile, sacks and small items.
   The middle lane from the door is kept clear for the player and future NPCs.
   Every house has a hinged **door** that opens and closes (see below).
+- **Two-storey villager house** (`house_6`, south-west of the plaza at local (-20.5, 16.5), yaw 125):
+  10 x 8 m, 6.4 m walls and a gable roof. Ground floor: living room and kitchen with a
+  compact 2.0 x 2.1 m bathroom in the back-left corner (structure partition walls, own
+  hinged door). Front door (+Z) and back door (-Z). A wooden staircase (1.2 m wide, about
+  32 degrees, with a smooth ramp collider and a balustrade) rises along the right wall
+  through a stairwell opening in the upper floor slab; the opening has railings on the
+  upper floor. Upper floor: about 8.1 x 6.5 m main room plus the back landing, 3.0 m clear
+  height under the roof. Ground floor clear height under the slab is 3.2 m. Windows on both
+  floors. The slab is the ground floor ceiling; the roof is the upper ceiling.
+  **Structure and furniture are separate:** `Structure` (Node3D) holds every wall, floor,
+  slab, stair, railing, window and roof mesh; `Furniture` (Node3D) holds one separate
+  `VillageFurniture.*` pivot per item (beds, tables with chairs, wardrobe, cabinet, hearth,
+  rugs, lanterns, shelf, woodpile, sack, stool, and bathroom items shower, toilet, sink).
+  All collision shapes sit on the house `StaticBody3D`. Removing a furniture item does not
+  change the structure. Markers: `house_6_door`, `house_6_back_door`, `house_6_inside`,
+  `house_6_stair_front`, `house_6_stair_base`, `house_6_stair_top`, `house_6_landing`,
+  `house_6_upstairs`.
 - **Central plaza** with a **well**, two **benches** and **3 market stalls**.
 - **Blacksmith workshop** with an open front, glowing forge, chimney, anvil, workbench and
   quench trough, plus a weapon rack, wall tool board, material shelf with ingots, coal
@@ -60,6 +78,8 @@ mmo/
   `can_interact(who)`, `is_open`, `center_global()` and the signal `state_changed(is_open)`
   are the public API. A house adds its door in `house.gd` (`house.door`).
 - The leaf is an `AnimatableBody3D`. It turns on its hinge over 0.5 s to 100 degrees.
+  `closed_angle_deg` (default 0) is the leaf rotation when closed; a door on the -Z wall
+  uses 180, and the open target is `closed_angle_deg + open_angle_deg`.
   The collision shape is part of the leaf, so it turns with the leaf: closed blocks the
   doorway, open leaves the doorway clear.
 - **Player use:** near a door (within 2.2 m of the leaf centre), press **E** or **F** on PC,
@@ -127,15 +147,21 @@ mmo/
 
 | Value | Ground | Air |
 |---|---|---|
+| top speed, RUN off | `walk_speed` 2.2 m/s | `air_walk_speed` 1.6 m/s |
+| top speed, RUN on | `run_speed` 6.5 m/s | `air_run_speed` 4.0 m/s |
 | acceleration toward wish speed | `acceleration` 26 m/s² | `air_acceleration` 6 m/s² |
-| slow down with no input | `deceleration` 32 m/s² | `air_deceleration` 2 m/s² |
+| slow down with no input | `deceleration` 32 m/s² | `air_deceleration` 7 m/s² |
 | body turn (`turn_speed`) | 12 | `air_turn_speed` 4 |
 
-Because air acceleration is low, a jump keeps most of the old momentum and a direction
-change takes much longer: after 0.2 s of holding the opposite direction at run speed, the
-player still moves 1.3 m/s forward on the ground, but 5.3 m/s forward in the air (test
-numbers). The player can never reverse in midair. Landing switches back to the ground
-rates on the next physics step. Speed limits are unchanged (fixed walk 2.2 m/s, run 6.5 m/s).
+Update 7 (`Village_Update_007`) lowered the air top speed and made loose momentum drop
+faster: holding a direction in the air never gives full ground speed (after 0.45 s of a
+jump the speed settles at the air run speed 4.0 m/s instead of 6.5 m/s), and releasing the
+stick in the air slows the player by 7 m/s² (still softer than the ground 32 m/s²).
+Because air acceleration is low, a direction change takes much longer: after 0.2 s of
+holding the opposite direction at run speed, the player still moves 1.3 m/s forward on the
+ground, but about 5.3 m/s forward in the air. The player can never reverse in midair.
+Air control still works (a sideways push steers the fall). Landing switches back to the
+ground rates and ground speeds on the next physics step. Ground values are unchanged.
 
 ## Ground and terrain
 
@@ -247,8 +273,9 @@ Old village checks:
    cart bed top/side, stall awning height and counter side, blacksmith back wall and open front;
 10. player walks over uneven ground outside the village; height changes; stays on the ground;
 11. camera pulls in near a wall inside a house and does not sit inside the wall;
-12. rough mobile budget: 1695 meshes, 461 collision shapes in the whole world (budget
-   1700 / 900; before this polish: 1118 / 408).
+12. rough mobile budget: 2019 meshes, 510 collision shapes in the whole world after
+   update 7 (budget 2100 / 900; budget was 1700 meshes before the two-storey house was
+   added; before the house polish: 1118 / 408).
 
 Smoke run `--headless --fixed-fps 60 --quit-after 240`: exit 0, `ISEKAI_READY` printed,
 no script errors.
@@ -273,6 +300,12 @@ no script errors.
   edges look soft and stepped.
 - Player and NPC navigation uses a graph + steering (update 6), not a baked NavMesh.
   The settings menu, render scale and fog have not been seen on a real phone screen yet.
+- Two-storey house (update 7): the upper floor and bathroom have not been seen on a
+  screen. The path graph routes to the upper floor and the stairs fit the villager body,
+  but the villager walker (`villager.gd`) only walks on the ground floor / terrain and
+  does not climb stairs yet; no villager roster entry uses the new house.
+- The villager path graph has 52 nodes and 298 links since update 7 (two helper points
+  on the west side connect the two-storey house door to the plaza).
 - Music, sounds and animated props (flapping cloth, smoke) are not included.
-- The APK installs the same base build; this milestone is delivered as an in-game patch
-  (patch v3) and as source files.
+- The APK installs the same base build; the milestones are delivered as in-game patches
+  (latest: patch v7, `mmo/updates/v7.pck`) and as source files.

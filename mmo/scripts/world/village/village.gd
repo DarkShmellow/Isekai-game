@@ -8,6 +8,7 @@ extends Node3D
 # scene (for example house.tscn) and every house updates.
 
 const HOUSE_SCENE := preload("res://scenes/village/house.tscn")
+const TWO_STOREY_SCENE := preload("res://scenes/village/two_storey_house.tscn")
 const WELL_SCENE := preload("res://scenes/village/well.tscn")
 const BLACKSMITH_SCENE := preload("res://scenes/village/blacksmith.tscn")
 const STALL_SCENE := preload("res://scenes/village/market_stall.tscn")
@@ -40,8 +41,12 @@ const HOUSE_PLAN := [
 	{"id": "house_4", "pos": Vector2(17.0, 8.0), "yaw": -90.0, "size": Vector2(9.4, 6.8), "height": 3.3, "wall": 3, "roof": 3, "chimney": true, "style": 3},
 	{"id": "house_5", "pos": Vector2(-6.0, -19.0), "yaw": 0.0, "size": Vector2(6.2, 5.2), "height": 2.9, "wall": 4, "roof": 4, "chimney": false, "style": 4},
 ]
-const STALL_PLAN := [
-	{"id": "market_1", "pos": Vector2(-5.2, -5.2), "yaw": 45.0, "cloth": 0},
+# Larger two-storey villager home (update 7): ground floor + upper floor + bathroom.
+# Same plan format as HOUSE_PLAN; the door faces the plaza.
+const TWO_STOREY_PLAN := [
+	{"id": "house_6", "pos": Vector2(-20.5, 16.5), "yaw": 125.0, "wall": 0, "roof": 2},
+]
+const STALL_PLAN := [	{"id": "market_1", "pos": Vector2(-5.2, -5.2), "yaw": 45.0, "cloth": 0},
 	{"id": "market_2", "pos": Vector2(-6.6, 0.5), "yaw": 90.0, "cloth": 1},
 	{"id": "market_3", "pos": Vector2(6.4, 3.2), "yaw": -120.0, "cloth": 2},
 ]
@@ -65,6 +70,7 @@ const CART_PLAN := [
 
 var terrain: Terrain
 var houses: Array[VillageHouse] = []
+var two_storey_houses: Array[TwoStoreyHouse] = []
 var market_stalls: Array[VillageMarketStall] = []
 var well: VillageWell
 var blacksmith: VillageBlacksmith
@@ -81,6 +87,7 @@ func build(t: Terrain) -> void:
 	var c := t.spawn_point_xz()
 	position = Vector3(c.x, 0.0, c.y)
 	_build_houses()
+	_build_two_storey()
 	_build_well()
 	_build_market()
 	_build_blacksmith()
@@ -121,6 +128,15 @@ func _build_houses() -> void:
 		house.interior_style = int(h["style"])
 		_add(house, pos, "house")
 		houses.append(house)
+
+func _build_two_storey() -> void:
+	for h in TWO_STOREY_PLAN:
+		var pos: Vector2 = h["pos"]
+		var house := _make(TWO_STOREY_SCENE, pos, float(h["yaw"]), "TwoStoreyHouse_" + str(h["id"])) as TwoStoreyHouse
+		house.wall_color = WALL_COLORS[int(h["wall"])]
+		house.roof_color = ROOF_COLORS[int(h["roof"])]
+		_add(house, pos, "house")
+		two_storey_houses.append(house)
 
 func _build_well() -> void:
 	well = _make(WELL_SCENE, WELL_POS, 0.0, "Well") as VillageWell
@@ -202,6 +218,19 @@ func _record_markers() -> void:
 		markers[id_name + "_inside"] = h.inside_center()
 		if h.door != null:
 			markers[id_name + "_door_hinge"] = h.door.global_position
+	for i in two_storey_houses.size():
+		var t := two_storey_houses[i]
+		var tid := "house_%d" % (houses.size() + i + 1)
+		markers[tid + "_door"] = t.door_outside()
+		markers[tid + "_inside"] = t.inside_center()
+		markers[tid + "_back_door"] = t.back_door_outside()
+		markers[tid + "_upstairs"] = t.upstairs_center()
+		markers[tid + "_stair_front"] = t.stair_front_point()
+		markers[tid + "_stair_base"] = t.stair_base_point()
+		markers[tid + "_stair_top"] = t.stair_top_point()
+		markers[tid + "_landing"] = t.landing_point()
+		if t.door != null:
+			markers[tid + "_door_hinge"] = t.door.global_position
 	for i in market_stalls.size():
 		var s := market_stalls[i]
 		markers["market_%d" % (i + 1)] = s.to_global(Vector3(0.0, 0.0, 1.35))

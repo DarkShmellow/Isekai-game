@@ -302,6 +302,58 @@ static func coal_pile(parent: Node3D, pos: Vector3, yaw_deg: float, tag: String 
 		VillageUtil.box(p, sizes[i], spots[i], COAL.lightened(0.04 * (i % 3)), false, Vector3(0.0, 20.0 * i, 0.0))
 	return p
 
+# Wardrobe: tall clothes cupboard, footprint 1.1 x 0.6, front is +Z.
+static func wardrobe(parent: Node3D, pos: Vector3, yaw_deg: float, tag: String = "Wardrobe") -> Node3D:
+	var p := _pivot(parent, pos, yaw_deg, tag)
+	VillageUtil.box(p, Vector3(1.1, 1.95, 0.6), Vector3(0.0, 0.975, 0.0), WOOD)
+	VillageUtil.box(p, Vector3(1.18, 0.08, 0.68), Vector3(0.0, 1.99, 0.0), WOOD_DARK)
+	VillageUtil.box(p, Vector3(1.16, 0.1, 0.66), Vector3(0.0, 0.05, 0.0), WOOD_DARK)
+	for s in [-1.0, 1.0]:
+		VillageUtil.box(p, Vector3(0.5, 1.62, 0.04), Vector3(s * 0.265, 1.06, 0.31), WOOD_LIGHT)
+		VillageUtil.box(p, Vector3(0.04, 0.16, 0.05), Vector3(s * 0.075, 1.06, 0.34), IRON)
+		VillageUtil.box(p, Vector3(0.44, 0.3, 0.035), Vector3(s * 0.265, 0.32, 0.31), WOOD)
+	VillageUtil.collider_box(p, Vector3(1.1, 2.03, 0.6), Vector3(0.0, 1.015, 0.0))
+	return p
+
+# Compact shower: tray, two wall panels (back -Z, left -X) and a curtain rail. 0.9 x 0.9.
+static func shower(parent: Node3D, pos: Vector3, yaw_deg: float, tag: String = "Shower") -> Node3D:
+	var p := _pivot(parent, pos, yaw_deg, tag)
+	VillageUtil.box(p, Vector3(0.9, 0.14, 0.9), Vector3(0.0, 0.07, 0.0), STONE, true)
+	VillageUtil.box(p, Vector3(0.88, 0.04, 0.88), Vector3(0.0, 0.15, 0.0), LINEN)
+	VillageUtil.box(p, Vector3(0.9, 2.0, 0.06), Vector3(0.0, 1.0, -0.42), CLAY, true)
+	VillageUtil.box(p, Vector3(0.06, 2.0, 0.9), Vector3(-0.42, 1.0, 0.0), CLAY, true)
+	VillageUtil.box(p, Vector3(0.9, 0.07, 0.07), Vector3(0.0, 1.98, 0.43), IRON)
+	VillageUtil.box(p, Vector3(0.04, 1.2, 0.03), Vector3(0.18, 1.36, 0.43), LINEN)
+	VillageUtil.box(p, Vector3(0.04, 0.22, 0.04), Vector3(0.0, 1.86, -0.34), IRON)
+	VillageUtil.cyl(p, 0.11, 0.04, Vector3(0.0, 1.74, -0.24), IRON_LIGHT, false, Vector3(35.0, 0.0, 0.0), -1.0, 0.0, 8)
+	VillageUtil.box(p, Vector3(0.07, 0.07, 0.08), Vector3(-0.32, 1.05, -0.36), IRON)
+	return p
+
+# Toilet: tank at the back (-Z), bowl and lid toward +Z. Footprint 0.42 x 0.62.
+static func toilet(parent: Node3D, pos: Vector3, yaw_deg: float, tag: String = "Toilet") -> Node3D:
+	var p := _pivot(parent, pos, yaw_deg, tag)
+	VillageUtil.box(p, Vector3(0.34, 0.36, 0.44), Vector3(0.0, 0.18, 0.04), LINEN)
+	VillageUtil.box(p, Vector3(0.4, 0.5, 0.18), Vector3(0.0, 0.55, -0.23), LINEN)
+	VillageUtil.box(p, Vector3(0.44, 0.06, 0.22), Vector3(0.0, 0.83, -0.23), STONE.lightened(0.1))
+	VillageUtil.cyl(p, 0.2, 0.1, Vector3(0.0, 0.41, 0.09), LINEN, false, Vector3.ZERO, 0.16, 0.0, 10)
+	VillageUtil.cyl(p, 0.19, 0.05, Vector3(0.0, 0.48, 0.09), WOOD_LIGHT, false, Vector3.ZERO, 0.19, 0.0, 10)
+	VillageUtil.box(p, Vector3(0.05, 0.08, 0.14), Vector3(0.17, 0.72, -0.23), IRON)
+	VillageUtil.collider_box(p, Vector3(0.44, 0.78, 0.62), Vector3(0.0, 0.39, 0.0))
+	return p
+
+# Small wall sink: pedestal, basin, tap and a small mirror. Footprint 0.6 x 0.44, back is -Z.
+static func sink(parent: Node3D, pos: Vector3, yaw_deg: float, tag: String = "Sink") -> Node3D:
+	var p := _pivot(parent, pos, yaw_deg, tag)
+	VillageUtil.box(p, Vector3(0.16, 0.72, 0.16), Vector3(0.0, 0.36, -0.04), STONE)
+	VillageUtil.box(p, Vector3(0.6, 0.14, 0.44), Vector3(0.0, 0.78, 0.0), LINEN)
+	VillageUtil.box(p, Vector3(0.46, 0.05, 0.3), Vector3(0.0, 0.85, 0.02), STONE.lightened(0.15))
+	VillageUtil.box(p, Vector3(0.05, 0.16, 0.05), Vector3(0.0, 0.91, -0.17), IRON)
+	VillageUtil.box(p, Vector3(0.05, 0.04, 0.14), Vector3(0.0, 0.98, -0.11), IRON)
+	VillageUtil.box(p, Vector3(0.4, 0.5, 0.03), Vector3(0.0, 1.36, -0.21), GLASS)
+	VillageUtil.box(p, Vector3(0.46, 0.05, 0.05), Vector3(0.0, 1.63, -0.21), WOOD)
+	VillageUtil.collider_box(p, Vector3(0.6, 0.9, 0.44), Vector3(0.0, 0.45, 0.0))
+	return p
+
 # Anvil on a block (reusable for workshops).
 static func anvil(parent: Node3D, pos: Vector3, yaw_deg: float, tag: String = "Anvil") -> Node3D:
 	var p := _pivot(parent, pos, yaw_deg, tag)

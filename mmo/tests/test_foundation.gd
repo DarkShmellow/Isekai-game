@@ -77,6 +77,18 @@ func mouse_click(pos: Vector2) -> void:
 	r.position = pos
 	root.push_input(r, true)
 
+# Count MeshInstance3D nodes under a node (used for the two-storey house structure/furniture check).
+func count_meshes(n: Node) -> int:
+	var c := 0
+	var stack: Array[Node] = [n]
+	while not stack.is_empty():
+		var cur: Node = stack.pop_back()
+		if cur is MeshInstance3D:
+			c += 1
+		for ch in cur.get_children():
+			stack.append(ch)
+	return c
+
 # Solid test box on layer 1 (blocks the player, villagers and their clearance probes).
 func add_test_box(pos: Vector3, box_size: Vector3, box_name: String) -> StaticBody3D:
 	var b := StaticBody3D.new()
@@ -1516,7 +1528,8 @@ func run() -> void:
 			shapes += 1
 		for ch in nd.get_children():
 			pending.append(ch)
-	check(meshes < 1700, "mesh count stays in a mobile budget (%d meshes)" % meshes)
+	# Budget raised from 1700 to 2100 in update 7: one two-storey house was added (about 320 meshes).
+	check(meshes < 2100, "mesh count stays in a mobile budget (%d meshes)" % meshes)
 	check(shapes < 900, "collision shape count stays in a mobile budget (%d shapes)" % shapes)
 	print("  village: houses=%d stalls=%d fences=%d barrels=%d carts=%d meshes=%d shapes=%d" % [village.houses.size(), village.market_stalls.size(), village.fences.size(), village.barrels.size(), village.carts.size(), meshes, shapes])
 
@@ -1615,6 +1628,328 @@ func run() -> void:
 		GameSettings.apply(sm.settings, kwin, world, kcam)
 		GameSettings.save_settings(sm.settings, sm.save_path)
 		sm.queue_redraw()
+
+	# ---------- L. update 007: lower air speed and the two-storey villager house ----------
+	Input.action_release("move_forward")
+	Input.action_release("move_back")
+	Input.action_release("move_right")
+	Input.action_release("run")
+	player.teleport(world.get_spawn_position())
+	rig.yaw = 0.0
+	await frames(30)
+	# Air movement: lower top speed in the air, lower rates, ground speeds untouched.
+	check(is_equal_approx(player.walk_speed, 2.2) and is_equal_approx(player.run_speed, 6.5), "update 7: ground walk and run speeds are unchanged (2.2 / 6.5)")
+	check(player.air_walk_speed < player.walk_speed and player.air_run_speed < player.run_speed, "update 7: air top speeds are lower than ground speeds (air %.1f / %.1f, ground %.1f / %.1f)" % [player.air_walk_speed, player.air_run_speed, player.walk_speed, player.run_speed])
+	check(player.air_acceleration < player.acceleration and player.air_deceleration < player.deceleration, "update 7: air rates are lower than ground rates (air %.1f / %.1f, ground %.1f / %.1f)" % [player.air_acceleration, player.air_deceleration, player.acceleration, player.deceleration])
+	var l_jump := InputEventAction.new()
+	l_jump.action = "jump"
+	l_jump.pressed = true
+	# (A) hold forward + RUN in the air: slower than running, settles at the air run speed
+	Input.action_press("move_forward")
+	Input.action_press("run")
+	await frames(80)
+	near(player.horizontal_speed, player.run_speed, 0.33, "update 7: full run speed on the ground before the jump")
+	var l_p0 := player.global_position
+	root.push_input(l_jump, true)
+	await physics_frame
+	check(player.state == &"air", "update 7: jump starts for the air speed check")
+	await frames(26)
+	var l_air_speed := player.horizontal_speed
+	var l_air_pos := player.global_position
+	check(player.state == &"air", "update 7: still in the air for the air speed check")
+	check(l_air_speed < player.run_speed - 0.8, "update 7: holding forward + RUN in the air is slower than running (%.2f m/s vs %.2f)" % [l_air_speed, player.run_speed])
+	near(l_air_speed, player.air_run_speed, 0.25, "update 7: holding forward in the air settles at the air run speed")
+	var l_air_dist := Vector2(l_air_pos.x - l_p0.x, l_air_pos.z - l_p0.z).length()
+	check(l_air_dist < 2.4, "update 7: a held direction in the air covers less ground (%.2f m in 0.45 s)" % l_air_dist)
+	# release the stick in the air: loose momentum drops off
+	Input.action_release("move_forward")
+	var l_before_rel := player.horizontal_speed
+	await frames(10)
+	var l_after_rel := player.horizontal_speed
+	check(l_after_rel < l_before_rel - 0.7, "update 7: releasing the stick in the air reduces horizontal momentum (%.2f -> %.2f m/s in 0.17 s)" % [l_before_rel, l_after_rel])
+	Input.action_release("run")
+	await frames(70)
+	# (B) hold forward without RUN in the air: slower than walking, air control still works
+	player.teleport(world.get_spawn_position())
+	rig.yaw = 0.0
+	await frames(30)
+	Input.action_press("move_forward")
+	await frames(50)
+	near(player.horizontal_speed, player.walk_speed, 0.2, "update 7: ground walk speed before the walk jump")
+	root.push_input(l_jump, true)
+	await physics_frame
+	await frames(24)
+	check(player.state == &"air", "update 7: still in the air for the walk jump check")
+	check(player.horizontal_speed < player.walk_speed - 0.25, "update 7: holding forward without RUN in the air is slower than walking (%.2f m/s vs %.2f)" % [player.horizontal_speed, player.walk_speed])
+	near(player.horizontal_speed, player.air_walk_speed, 0.15, "update 7: held direction in the air settles at the air walk speed")
+	var l_vx0 := player.velocity.x
+	Input.action_press("move_right")
+	await frames(8)
+	check(player.velocity.x > l_vx0 + 0.2 and player.velocity.x < player.air_run_speed, "update 7: air control still steers sideways (vx %.2f -> %.2f)" % [l_vx0, player.velocity.x])
+	Input.action_release("move_right")
+	Input.action_release("move_forward")
+	await frames(80)
+	# landing gives the normal ground speeds back (walk, then RUN)
+	Input.action_press("move_forward")
+	await frames(50)
+	near(player.horizontal_speed, player.walk_speed, 0.2, "update 7: ground walk speed is back after the air tests")
+	Input.action_press("run")
+	await frames(50)
+	near(player.horizontal_speed, player.run_speed, 0.33, "update 7: ground run speed is back after the air tests")
+	Input.action_release("move_forward")
+	Input.action_release("run")
+	await frames(40)
+	check(player.is_on_floor() and player.state == &"idle", "update 7: player is idle on the floor after the air tests")
+
+	# (C) two-storey villager house
+	var l_scene: PackedScene = load("res://scenes/village/two_storey_house.tscn") if ResourceLoader.exists("res://scenes/village/two_storey_house.tscn") else null
+	check(l_scene != null and village.two_storey_houses.size() == 1, "update 7: two-storey house scene exists and is placed in the village")
+	var l_th: TwoStoreyHouse = village.two_storey_houses[0] if village.two_storey_houses.size() > 0 else null
+	if l_th != null:
+		# park the villagers while the player walks in and around the new house
+		if vl_life != null and vl_life.built:
+			vl_life.set_paused(true)
+			for l_vi in vl_life.npcs.size():
+				vl_life.npcs[l_vi].global_position = village.get_marker("road_north") + Vector3(1.2 + l_vi * 0.12, 0.3, 0.0)
+			await frames(3)
+		check(absf(l_th.global_position.y - world.ground_height(l_th.global_position.x, l_th.global_position.z)) < 0.06, "update 7: two-storey house sits on the village ground")
+		check(l_th.width >= 9.0 and l_th.depth >= 7.0 and l_th.wall_height >= 6.0, "update 7: two-storey house is larger than the small houses (%.1f x %.1f m, %.1f m tall)" % [l_th.width, l_th.depth, l_th.wall_height])
+		check(l_th.FLOOR2_TOP >= 3.0 and (l_th.FLOOR2_TOP - l_th.SLAB_T) >= 2.6 and (l_th.wall_height - l_th.FLOOR2_TOP) >= 2.6, "update 7: floor-to-floor clearance fits a person on both floors (ground %.2f m, upper %.2f m)" % [l_th.FLOOR2_TOP - l_th.SLAB_T, l_th.wall_height - l_th.FLOOR2_TOP])
+		# structure and furniture are separate nodes; every furniture item is its own pivot
+		var l_st := l_th.get_node_or_null("Structure") as Node3D
+		var l_fu := l_th.get_node_or_null("Furniture") as Node3D
+		check(l_st != null and l_fu != null and l_st != l_fu, "update 7: building structure and furniture live in separate nodes")
+		var l_items_ok := l_th.furniture_items.size() >= 12
+		for l_item in l_th.furniture_items:
+			if l_item == null or l_item.get_parent() != l_fu or count_meshes(l_item) < 2 or l_st.is_ancestor_of(l_item):
+				l_items_ok = false
+		check(l_items_ok, "update 7: every furniture object is an independent pivot under Furniture (%d items)" % l_th.furniture_items.size())
+		var l_st_meshes := count_meshes(l_st) if l_st != null else 0
+		check(l_st_meshes >= 100, "update 7: the structure has its own walls, floors, stairs and roof meshes (%d meshes)" % l_st_meshes)
+		# reusable furniture kinds requested: beds, chairs/tables, wardrobe, bathroom objects
+		var l_need := ["BedA", "BedB", "Table", "TableUp", "Wardrobe", "Shower", "Toilet", "Sink"]
+		var l_need_ok := true
+		var l_chairs := 0
+		for l_nm in l_need:
+			if l_th.furniture_named(l_nm) == null:
+				l_need_ok = false
+				print("  missing reusable furniture: ", l_nm)
+		for l_tb in ["Table", "TableUp"]:
+			var l_tn := l_th.furniture_named(l_tb)
+			if l_tn != null:
+				for l_ch in l_tn.get_children():
+					if String(l_ch.name).begins_with("Chair"):
+						l_chairs += 1
+		check(l_need_ok and l_chairs >= 4, "update 7: beds, tables with chairs, wardrobe and bathroom objects are separate reusable items")
+		# furniture can be removed without touching the structure (fresh temporary house)
+		if l_scene != null:
+			var l_tmp := l_scene.instantiate() as TwoStoreyHouse
+			var l_tx := village.position.x + 40.0
+			var l_tz := village.position.z
+			l_tmp.position = Vector3(l_tx, world.ground_height(l_tx, l_tz), l_tz)
+			game.add_child(l_tmp)
+			await frames(2)
+			var l_tmp_st := l_tmp.get_node("Structure") as Node3D
+			var l_tmp_before := count_meshes(l_tmp_st)
+			var l_tmp_item := l_tmp.furniture_named("Table")
+			var l_tmp_item_ok := l_tmp_item != null and count_meshes(l_tmp_item) > 3 and not l_tmp_st.is_ancestor_of(l_tmp_item)
+			if l_tmp_item != null:
+				l_tmp_item.queue_free()
+			await frames(3)
+			check(l_tmp_item_ok and not is_instance_valid(l_tmp_item) and count_meshes(l_tmp_st) == l_tmp_before, "update 7: removing one furniture item leaves the building structure unchanged (%d structure meshes)" % l_tmp_before)
+			game.remove_child(l_tmp)
+			l_tmp.queue_free()
+			await frames(2)
+		# floors: ground floor ceiling, upper floor slab and its stairwell opening
+		var l_pq := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(-1.0, 0.3, 1.8)), l_th.to_global(Vector3(-1.0, 6.0, 1.8)))
+		l_pq.exclude = [terrain_rid, player.get_rid()]
+		var l_ph := pspace.intersect_ray(l_pq)
+		var l_ceil_y := l_th.to_local(l_ph["position"] as Vector3).y if not l_ph.is_empty() else -1.0
+		check(l_ceil_y > 2.9 and l_ceil_y < 3.4, "update 7: ground floor has a solid ceiling slab above head height (at %.2f m)" % l_ceil_y)
+		var l_pq2 := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(0.0, l_th.FLOOR2_TOP + 0.25, 0.5)), l_th.to_global(Vector3(0.0, 9.0, 0.5)))
+		l_pq2.exclude = [terrain_rid, player.get_rid()]
+		var l_ph2 := pspace.intersect_ray(l_pq2)
+		var l_roof_y := l_th.to_local(l_ph2["position"] as Vector3).y if not l_ph2.is_empty() else -1.0
+		check(l_roof_y - l_th.FLOOR2_TOP >= 2.7, "update 7: upper floor has a clear ceiling and roof above it (%.2f m above the floor)" % (l_roof_y - l_th.FLOOR2_TOP))
+		var l_open_z := (l_th.stair_top_z + l_th.OPEN_Z1) * 0.5
+		var l_pq3 := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(l_th.stair_cx, 5.0, l_open_z)), l_th.to_global(Vector3(l_th.stair_cx, 0.0, l_open_z)))
+		l_pq3.exclude = [terrain_rid, player.get_rid()]
+		var l_ph3 := pspace.intersect_ray(l_pq3)
+		var l_open_y := l_th.to_local(l_ph3["position"] as Vector3).y if not l_ph3.is_empty() else -1.0
+		check(l_open_y > 0.5 and l_open_y < 3.1, "update 7: the upper floor has a stairwell opening over the stairs (hit at %.2f m, no slab)" % l_open_y)
+		# windows on both floors (glass panes)
+		var l_glass := VillageUtil.mat(TwoStoreyHouse.GLASS)
+		var l_glass_low := 0
+		var l_glass_up := 0
+		if l_st != null:
+			var l_stack: Array[Node] = [l_st]
+			while not l_stack.is_empty():
+				var l_cur: Node = l_stack.pop_back()
+				if l_cur is MeshInstance3D and (l_cur as MeshInstance3D).material_override == l_glass:
+					if l_th.to_local((l_cur as Node3D).global_position).y > l_th.FLOOR2_TOP - 0.5:
+						l_glass_up += 1
+					else:
+						l_glass_low += 1
+				for l_cc in l_cur.get_children():
+					l_stack.append(l_cc)
+		check(l_glass_low >= 5 and l_glass_up >= 5, "update 7: the house has windows on both floors (ground %d, upper %d panes)" % [l_glass_low, l_glass_up])
+		# doors: front, back and bathroom door are real hinged VillageDoor scenes
+		var l_doors_ok := l_th.door is VillageDoor and l_th.back_door is VillageDoor and l_th.bath_door is VillageDoor
+		for l_dd in [l_th.door, l_th.back_door, l_th.bath_door]:
+			var l_dc := l_dd as VillageDoor
+			if l_dc == null or l_dc.get_parent() != l_th or not l_dc.is_in_group("interactable") or not l_dc.is_in_group("doors"):
+				l_doors_ok = false
+		check(l_doors_ok, "update 7: front door, back door and bathroom door are interactive hinged doors")
+		# press E / USE at the front door, walk in and out, then close it again
+		l_th.door.close_door()
+		player.teleport(l_th.door_outside() + Vector3(0.0, 0.1, 0.0))
+		var l_in_dir := -l_th.global_transform.basis.z
+		var l_in_yaw := atan2(-l_in_dir.x, -l_in_dir.z)
+		rig.yaw = l_in_yaw
+		await frames(30)
+		var l_use := InputEventAction.new()
+		l_use.action = "interact"
+		l_use.pressed = true
+		root.push_input(l_use, true)
+		await frames(45)
+		check(l_th.door.is_open, "update 7: E/USE opens the front door of the two-storey house")
+		Input.action_press("move_forward")
+		await frames(110)
+		Input.action_release("move_forward")
+		await frames(10)
+		var l_lp := l_th.to_local(player.global_position)
+		check(l_lp.z < l_th.depth * 0.5 - 0.6 and absf(l_lp.x) < 0.7 and l_lp.y < 0.3, "update 7: player walks into the ground floor through the front door (local %s)" % l_lp)
+		rig.yaw = atan2(l_in_dir.x, l_in_dir.z)
+		await frames(20)
+		Input.action_press("move_forward")
+		await frames(100)
+		Input.action_release("move_forward")
+		await frames(20)
+		l_lp = l_th.to_local(player.global_position)
+		check(l_lp.z > l_th.depth * 0.5 + 0.5 and absf(l_lp.x) < 0.8, "update 7: player walks out of the house again (local %s)" % l_lp)
+		var l_close := InputEventKey.new()
+		l_close.physical_keycode = KEY_E
+		l_close.keycode = KEY_E
+		l_close.pressed = true
+		root.push_input(l_close, true)
+		await frames(45)
+		check(not l_th.door.is_open and absf(wrapf(l_th.door.rotation.y, -PI, PI)) < 0.05, "update 7: pressing E/USE again closes the front door again")
+		# back door: closed leaf blocks the back doorway, open gives a clear way
+		l_th.back_door.close_door()
+		await frames(40)
+		var l_bq1 := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 - 1.5)), l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 + 0.6)))
+		l_bq1.exclude = [terrain_rid, player.get_rid()]
+		var l_bh1 := pspace.intersect_ray(l_bq1)
+		l_th.back_door.open_door()
+		await frames(40)
+		var l_bq2 := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 - 1.5)), l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 + 0.6)))
+		l_bq2.exclude = [terrain_rid, player.get_rid()]
+		var l_bh2 := pspace.intersect_ray(l_bq2)
+		check(not l_bh1.is_empty() and l_bh1.get("collider") == l_th.back_door and l_bh2.is_empty(), "update 7: the back door blocks when closed and is clear when open")
+		l_th.back_door.close_door()
+		await frames(40)
+		# bathroom: compact room with partition walls, its own door, shower, toilet and sink
+		var l_bath_ok := true
+		for l_bn in ["Shower", "Toilet", "Sink"]:
+			var l_bi := l_th.furniture_named(l_bn)
+			if l_bi == null:
+				l_bath_ok = false
+				continue
+			var l_bl := l_th.to_local(l_bi.global_position)
+			if l_bl.x > l_th.bath_x + 0.03 or l_bl.z > l_th.bath_z + 0.03 or l_bl.x < -l_th.ix or l_bl.z < -l_th.iz:
+				l_bath_ok = false
+				print("  bathroom item outside the room: ", l_bn, " ", l_bl)
+		check(l_bath_ok, "update 7: shower, toilet and sink sit inside the compact bathroom (%.1f x %.1f m)" % [TwoStoreyHouse.BATH_W, TwoStoreyHouse.BATH_D])
+		check(is_equal_approx(l_th.bath_x, -l_th.ix + TwoStoreyHouse.BATH_W) and is_equal_approx(l_th.bath_z, -l_th.iz + TwoStoreyHouse.BATH_D), "update 7: bathroom is a compact corner room with structure partition walls")
+		l_th.bath_door.open_door()
+		player.teleport(l_th.to_global(Vector3(l_th.bath_door_x + 0.045, 0.0, l_th.bath_z + 0.9)) + Vector3(0.0, 0.1, 0.0))
+		rig.yaw = l_in_yaw
+		await frames(30)
+		Input.action_press("move_forward")
+		await frames(60)
+		Input.action_release("move_forward")
+		await frames(10)
+		var l_blp := l_th.to_local(player.global_position)
+		check(l_blp.z < l_th.bath_z - 0.25 and l_blp.x < l_th.bath_x and l_blp.x > -l_th.ix and l_blp.y < 0.3, "update 7: player walks through the bathroom door into the bathroom (local %s)" % l_blp)
+		rig.yaw = atan2(l_in_dir.x, l_in_dir.z)
+		await frames(20)
+		Input.action_press("move_forward")
+		await frames(70)
+		Input.action_release("move_forward")
+		await frames(10)
+		l_th.bath_door.close_door()
+		await frames(40)
+		# warm interior lights, cheap settings (no shadows)
+		var l_lights_ok := l_th.interior_lights.size() >= 2
+		for l_ol in l_th.interior_lights:
+			if l_ol.shadow_enabled or l_ol.omni_range > 5.5 or l_ol.light_energy < 0.5 or l_ol.light_energy > 1.5:
+				l_lights_ok = false
+		check(l_lights_ok, "update 7: both floors have warm interior lights with cheap settings (lights=%d)" % l_th.interior_lights.size())
+		# staircase: the player walks up to the upper floor and back down, on the floor the whole way
+		player.teleport(l_th.stair_base_point() + Vector3(0.0, 0.1, 0.0))
+		var l_up_dir := l_th.to_global(Vector3(0.0, 0.0, -10.0)) - l_th.to_global(Vector3.ZERO)
+		l_up_dir.y = 0.0
+		var l_up_yaw := atan2(-l_up_dir.x, -l_up_dir.z)
+		rig.yaw = l_up_yaw
+		await frames(30)
+		Input.action_press("move_forward")
+		var l_max_y := 0.0
+		var l_prev_y := l_th.to_local(player.global_position).y
+		var l_max_rise := 0.0
+		var l_stairs_grounded := true
+		for l_sf in 280:
+			await physics_frame
+			var l_sl := l_th.to_local(player.global_position)
+			l_max_y = maxf(l_max_y, l_sl.y)
+			l_max_rise = maxf(l_max_rise, l_sl.y - l_prev_y)
+			l_prev_y = l_sl.y
+			if not player.is_on_floor():
+				l_stairs_grounded = false
+		Input.action_release("move_forward")
+		await frames(15)
+		var l_top_lp := l_th.to_local(player.global_position)
+		check(l_top_lp.y >= l_th.FLOOR2_TOP - 0.05 and l_top_lp.z < l_th.stair_top_z - 0.1, "update 7: player walks up the staircase onto the upper floor (local %s)" % l_top_lp)
+		check(l_stairs_grounded and l_max_rise < 0.11, "update 7: the stair walk is smooth and stays on the floor (largest height step %.3f m per frame)" % l_max_rise)
+		rig.yaw = atan2(l_up_dir.x, l_up_dir.z)
+		await frames(25)
+		Input.action_press("move_forward")
+		await frames(290)
+		Input.action_release("move_forward")
+		await frames(15)
+		var l_down_lp := l_th.to_local(player.global_position)
+		check(l_down_lp.y < 0.2 and l_down_lp.z > l_th.stair_bot_z and player.is_on_floor(), "update 7: player walks down the staircase back to the ground floor (local %s)" % l_down_lp)
+		# upper floor is solid: standing there without falling through
+		player.teleport(l_th.upstairs_center() + Vector3(0.0, 0.3, 0.0))
+		await frames(40)
+		var l_up_lp := l_th.to_local(player.global_position)
+		check(player.is_on_floor() and absf(l_up_lp.y - l_th.FLOOR2_TOP) < 0.1 and absf(l_up_lp.z - 0.5) < 0.4, "update 7: the upper floor is solid under the player (local %s)" % l_up_lp)
+		# village path graph: ground floor, stairs and upper floor are connected
+		var l_nav: VillageNav = vl_life.nav if vl_life != null else null
+		if l_nav != null:
+			var l_keys := ["house_6_door", "house_6_back_door", "house_6_inside", "house_6_stair_front", "house_6_stair_base", "house_6_stair_top", "house_6_landing", "house_6_upstairs"]
+			var l_keys_ok := true
+			for l_k in l_keys:
+				if not l_nav.has_named(l_k):
+					l_keys_ok = false
+					print("  missing nav node: ", l_k)
+			check(l_keys_ok, "update 7: path graph has door, inside, stair and upstairs nodes for the two-storey house")
+			var l_r1: PackedVector3Array = l_nav.route(l_nav.named_point("spawn"), l_nav.named_point("house_6_door"))
+			var l_r2: PackedVector3Array = l_nav.route(l_nav.named_point("house_6_door"), l_nav.named_point("house_6_upstairs"))
+			var l_r3: PackedVector3Array = l_nav.route(l_nav.named_point("house_6_upstairs"), l_nav.named_point("spawn"))
+			var l_hi := 0
+			for l_pt in l_r2:
+				if l_pt.y > l_nav.named_point("house_6_door").y + 2.0:
+					l_hi += 1
+			check(l_r1.size() > 0 and l_r2.size() >= 3 and l_hi >= 1 and l_r3.size() > 0, "update 7: path graph routes from the plaza to the house and up the stairs to the upper floor (steps %d, upper points %d)" % [l_r2.size(), l_hi])
+			var l_up_pt := l_nav.named_point("house_6_upstairs")
+			near(l_up_pt.y, world.ground_height(l_up_pt.x, l_up_pt.z) + l_th.FLOOR2_TOP, 0.06, "update 7: upstairs nav node is at upper floor height")
+			check(l_nav.segment_clear(l_nav.named_point("house_6_stair_base"), l_nav.named_point("house_6_stair_top")), "update 7: the staircase fits the villager body capsule (future villager navigation)")
+		if vl_life != null and vl_life.built:
+			vl_life.reset_day()
+			await frames(3)
+		# existing things keep working next to the new house
+		check(village.houses.size() == 5 and vl_life.npcs.size() == 8, "update 7: the five small houses and eight villagers are unchanged")
+		check(game.get_node_or_null("Player/CameraRig") != null and game.get_node_or_null("UI/TouchControls") != null, "update 7: camera rig and mobile controls are present")
 
 	finish()
 
