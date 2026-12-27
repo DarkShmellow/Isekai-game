@@ -16,6 +16,17 @@ const DOOR_LEAVE := 2.0			# close our door again when this far from the doorway
 const DOOR_WAIT := 0.62			# seconds to wait for the leaf to turn (open_time 0.5 + margin)
 const STUCK_TIME := 1.4			# seconds without real progress before a new route
 const TALK_PAUSE := 2.6			# seconds to stand still after a reply
+# Obstacle avoidance. The villager body is a capsule of radius 0.3; the steering
+# probes use the same body capsule as the path graph (VillageNav.BODY_RADIUS), so
+# a gap that is too narrow for the body is never chosen.
+const LOOK_AHEAD := 0.8			# first clearance probe straight ahead (metres)
+const STEER_NEAR := 0.6			# probe distances when trying another direction
+const STEER_FAR := 1.05
+const STEER_ANGLES: Array[float] = [28.0, 56.0, 85.0]	# turn angles tried (degrees)
+const AGENT_RADIUS := 0.38		# player and villager circles for soft avoidance
+const AVOID_PAD := 0.06			# extra gap kept around people
+const BLOCK_REROUTE := 0.7		# seconds fully blocked before trying another route
+const LAST_STEP := 0.3			# metres of the last-resort small position correction
 
 var display_name := "Villager"
 var role := "villager"
@@ -28,6 +39,7 @@ var look_scale := 1.0
 var nav: VillageNav
 var doors: Array[VillageDoor] = []
 var player: Node3D
+var others: Array[Villager] = []	# all villagers (VillageLife fills this), self is skipped
 var visual: VillagerVisual
 
 var destination := ""			# marker of the place we walk to or stay at
@@ -46,6 +58,10 @@ var _stuck_t := 0.0
 var _stuck_count := 0
 var _line_i := 0
 var _yaw := 0.0
+var _steer_side := 1.0			# +1 turn left, -1 turn right while avoiding
+var _steer_hold := 0.0			# keep the picked side for a moment (no left/right jitter)
+var _blocked_t := 0.0			# seconds with no free direction at all
+var _blocked_reroutes := 0		# route changes since the last waypoint
 
 # Called before the node enters the tree.
 func setup(p_name: String, p_role: String, p_lines: Array, p_home: String, p_work: String,
@@ -124,6 +140,7 @@ func begin_at(marker: String, wait_seconds: float) -> void:
 	_route = PackedVector3Array()
 	_route_i = 0
 	_wait_t = wait_seconds
+	_clear_avoidance()
 
 # Walk to a named marker. An empty route (no path) just rests in place.
 func start_trip(marker: String) -> void:
@@ -136,6 +153,7 @@ func start_trip(marker: String) -> void:
 	_exit_door = _house_door_here()
 	_route = nav.route(global_position, nav.named_point(marker))
 	_route_i = 0
+	_clear_avoidance()
 
 func _go_next() -> void:
 	if destination == home_marker:
@@ -229,10 +247,11 @@ func _walk_route(delta: float) -> void:
 	var dist := to.length()
 	if dist < ARRIVE_DIST:
 		_route_i += 1
+		_blocked_reroutes = 0
 		if _route_i >= _route.size():
 			_arrive()
 		return
-	var dir := to / dist
+	var want := to / dist
 	# Open the house door before we walk through it, then wait for the leaf.
 	var want_door := _destination_door()
 	if want_door == null:
@@ -241,9 +260,27 @@ func _walk_route(delta: float) -> void:
 		want_door.open_door()
 		_opened_door = want_door
 		_door_wait = DOOR_WAIT
+		_clear_avoidance()
 		_face_target(next, delta)
 		_stand(delta)
 		return
+	# Steer around walls, props, the player and other villagers.
+	var dir := _steer(want, delta)
+	if dir == Vector3.ZERO:
+		# No free direction right now. Wait, then try another route. Only after
+		# several failed routes use the small step as a last resort.
+		_blocked_t += delta
+		_face_target(next, delta)
+		_stand(delta)
+		if _blocked_t >= BLOCK_REROUTE:
+			_blocked_t = 0.0
+			_blocked_reroutes += 1
+			if _blocked_reroutes >= 3:
+				_blocked_reroutes = 0
+				_small_step()		# last resort, at most LAST_STEP metres
+			_repath()
+		return
+	_blocked_t = 0.0
 	is_walking = true
 	velocity.x = dir.x * WALK_SPEED
 	velocity.z = dir.z * WALK_SPEED
@@ -252,6 +289,104 @@ func _walk_route(delta: float) -> void:
 	move_and_slide()
 	visual.play(delta, "walk", WALK_SPEED)
 	_check_stuck(delta)
+
+# ---------- obstacle avoidance ----------
+
+# Direction to walk this frame. `want` points to the next path point. When the way
+# ahead is free the villager goes straight. Otherwise the villager tries directions
+# turned left and right from `want` and takes the first one where the whole body fits
+# for the next metre. Returns Vector3.ZERO when no direction is free.
+func _steer(want: Vector3, delta: float) -> Vector3:
+	_steer_hold = maxf(_steer_hold - delta, 0.0)
+	if _way_clear(want):
+		_steer_hold = 0.0
+		return want
+	if _steer_hold <= 0.0:
+		_steer_side = _pick_side(want)
+		_steer_hold = 0.75
+	for pass_i in 2:
+		var side := _steer_side if pass_i == 0 else -_steer_side
+		for ang in STEER_ANGLES:
+			var dir := want.rotated(Vector3.UP, deg_to_rad(ang * side))
+			dir.y = 0.0
+			dir = dir.normalized()
+			if _way_clear(dir):
+				return dir
+	return Vector3.ZERO
+
+# True when the body can move `dist` metres along `dir` without touching walls or props
+# and without coming too close to the player or another villager.
+func _way_clear(dir: Vector3) -> bool:
+	for d in [LOOK_AHEAD, LOOK_AHEAD * 0.5]:
+		if not _spot_free(global_position + dir * d):
+			return false
+	return true
+
+func _spot_free(at: Vector3) -> bool:
+	if nav != null and nav.spot_blocked(at):
+		return false
+	if _agent_blocking(at):
+		return false
+	for o in others:
+		if o == self or not is_instance_valid(o) or not o.visible:
+			continue
+		if _circle_hits(o.global_position, at, AGENT_RADIUS):
+			return false
+	return true
+
+# The player is checked by position (not by physics), so the villager can walk around
+# the player even when the player stands still in the middle of the path.
+func _agent_blocking(at: Vector3) -> bool:
+	if player == null or not is_instance_valid(player):
+		return false
+	return _circle_hits(player.global_position, at, AGENT_RADIUS)
+
+func _circle_hits(other_pos: Vector3, at: Vector3, other_radius: float) -> bool:
+	if absf(other_pos.y - at.y) > 1.6:
+		return false
+	var need := VillageNav.BODY_RADIUS + other_radius + AVOID_PAD
+	return Vector2(other_pos.x - at.x, other_pos.z - at.z).length() < need
+
+# Pick the side to try first: turn away from the nearest person in the way. With no
+# person near, each villager keeps a stable own side, so two villagers that meet on a
+# path turn away from each other.
+func _pick_side(want: Vector3) -> float:
+	var nearest := 2.2		# only people this close change the side
+	var side := 0.0
+	if player != null and is_instance_valid(player):
+		var s := _side_of(player.global_position, want)
+		var d := _flat_dist(player.global_position)
+		if d < nearest and s != 0.0:
+			nearest = d
+			side = s
+	for o in others:
+		if o == self or not is_instance_valid(o):
+			continue
+		var s2 := _side_of(o.global_position, want)
+		var d2 := _flat_dist(o.global_position)
+		if d2 < nearest and s2 != 0.0:
+			nearest = d2
+			side = s2
+	if side != 0.0:
+		return side
+	return 1.0 if (get_instance_id() & 1) == 0 else -1.0
+
+# +1 turn left, -1 turn right to get away from `other` (relative to `want`).
+func _side_of(other_pos: Vector3, want: Vector3) -> float:
+	var dx := other_pos.x - global_position.x
+	var dz := other_pos.z - global_position.z
+	var cross := want.x * dz - want.z * dx	# > 0: other is on the right
+	if absf(cross) < 0.02:
+		return 0.0
+	return 1.0 if cross > 0.0 else -1.0
+
+func _flat_dist(other_pos: Vector3) -> float:
+	return Vector2(other_pos.x - global_position.x, other_pos.z - global_position.z).length()
+
+func _clear_avoidance() -> void:
+	_steer_hold = 0.0
+	_blocked_t = 0.0
+	_blocked_reroutes = 0
 
 func _stand(delta: float) -> void:
 	velocity.x = 0.0
@@ -301,19 +436,39 @@ func _check_stuck(delta: float) -> void:
 		_stuck_t += delta
 	else:
 		_stuck_t = 0.0
+		_stuck_count = 0
+		return
 	if _stuck_t < STUCK_TIME:
 		return
 	_stuck_t = 0.0
 	_stuck_count += 1
 	if _stuck_count >= 3:
-		# Last resort: step to the next path point so a villager never freezes for good.
+		# Last resort: a small step toward the next path point, never a jump.
 		_stuck_count = 0
-		global_position = _route[_route_i] + Vector3(0.0, 0.1, 0.0)
-		_prev_pos = global_position
+		_small_step()
 	_repath()
+
+# Small position correction (last resort only). It moves at most LAST_STEP metres toward
+# the next path point and never into a wall or prop. Normal walking never teleports.
+func _small_step() -> void:
+	if _route_i >= _route.size():
+		return
+	var to := _route[_route_i] - global_position
+	to.y = 0.0
+	var d := to.length()
+	if d < 0.01:
+		return
+	var target := global_position + to / d * minf(d, LAST_STEP)
+	if nav != null and nav.spot_blocked(target):
+		return
+	target.y = global_position.y + 0.05
+	global_position = target
+	_prev_pos = global_position
 
 func _repath() -> void:
 	if nav == null:
 		return
 	_route = nav.route(global_position, nav.named_point(destination))
 	_route_i = 0
+	_blocked_t = 0.0
+	_steer_hold = 0.0

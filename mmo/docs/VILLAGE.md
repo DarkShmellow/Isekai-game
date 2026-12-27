@@ -95,11 +95,27 @@ mmo/
   doors, fences and props, and they use the player capsule idea (radius 0.3, height 1.7).
 - Paths: `scripts/npc/village_nav.gd` builds a graph of 42 nodes: the 22 named markers
   plus two rings of 8 points around the plaza, `plaza_mid`, `road_north_mid`,
-  `road_south_mid` and `road_farm`. Two nodes are linked when three rays between them
-  (0.45, 1.0, 1.65 m high, mask 1) hit nothing. Door bodies and the player are left out of
-  the rays, so a link can go through a doorway; the villager opens the door itself before
-  it walks through. Routes use AStar3D. `VillageLife.setup()` builds the graph two physics
-  frames after the game starts (the physics space must be ready for the rays).
+  `road_south_mid` and `road_farm`. Two nodes are linked only when a capsule with the
+  villager body size (radius `BODY_RADIUS` 0.36 m, height 1.6 m, mask 1) can sweep
+  between them without touching anything (`segment_clear`, `cast_motion`). A gap narrower
+  than the body is never a link. Door bodies and the player are left out of the sweep, so
+  a link can go through a doorway; the villager opens the door itself before it walks
+  through. Routes use AStar3D. `VillageLife.setup()` builds the graph two physics frames
+  after the game starts (the physics space must be ready). The same capsule is used for
+  `spot_blocked()`.
+- Obstacle avoidance (Village_Update_006): each frame a walking villager checks the way
+  ahead with its body capsule (`villager.gd`: `_steer`, `_way_clear`, `_spot_free`). If it
+  is blocked, it tries the next ways turned 28, 56 and 85 degrees left and right and keeps
+  the chosen side for 0.75 s. The player and the other villagers count as circles of
+  0.38 m + 0.06 m pad by position, so a villager walks around a player who stands in its
+  path. When no direction is free it waits, re-plans (0.7 s) and after 3 failed routes uses
+  `_small_step()` as a last resort: at most 0.3 m toward the next path point, never into
+  a solid. There is no teleport-to-waypoint anymore.
+- Graphics settings (Village_Update_006): `scripts/core/game_settings.gd` + `scripts/ui/
+  settings_menu.gd`. SETTINGS button top-left: quality Low/Medium/High (MSAA + sun
+  shadows), render scale 50-100 % (`Window.scaling_3d_scale`), render distance 50-220 m
+  (camera far plane + depth fog 55 %..98 %, shadow distance capped). Saved in
+  `user://settings.cfg`.
 - The graph is made at run time from the real village geometry: if a house moves or a new
   path is added, the graph follows without editing any node list by hand.
 - Interior lights: each house has one warm `OmniLight3D` next to its wall lantern (two in
@@ -248,14 +264,15 @@ no script errors.
 - Interior lights: warm OmniLight3D lights next to lanterns / forge, plus the emissive
   meshes. Windows are still solid.
 - Villagers: 8 people with one shared look (size varies), a hand-built path graph (no
-  NavMesh, no avoidance, no collision between villagers), short lines only (no dialog
-  menu, no quests, no shop). No signs, no crafting at the blacksmith.
+  NavMesh), soft steering around obstacles, the player and each other (not hard
+  collision: the player still walks through a villager who stands still), short lines only
+  (no dialog menu, no quests, no shop). No signs, no crafting at the blacksmith.
 - The village ground is flat inside the circle by design. Small terrain relief inside the
   village could be added later with a path/collider-safe design.
 - Roads are colour-only (no gravel mesh or footprint decals); at 2 m terrain cells the road
   edges look soft and stepped.
-- Player and NPC navigation (Yuka-style avoidance, NavMesh) is not set up yet. The layout
-  leaves wide paths and open doors for it, but no navigation mesh is baked.
+- Player and NPC navigation uses a graph + steering (update 6), not a baked NavMesh.
+  The settings menu, render scale and fog have not been seen on a real phone screen yet.
 - Music, sounds and animated props (flapping cloth, smoke) are not included.
 - The APK installs the same base build; this milestone is delivered as an in-game patch
   (patch v3) and as source files.

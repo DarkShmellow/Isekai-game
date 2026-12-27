@@ -8,6 +8,9 @@ extends Node3D
 @onready var camera_rig: CameraRig = $Player/CameraRig
 @onready var touch_controls: TouchControls = $UI/TouchControls
 @onready var hint: Label = $UI/Hint
+@onready var ui: CanvasLayer = $UI
+
+var settings_menu: SettingsMenu				# graphics settings button and panel (top-left)
 
 const INTERACT_RANGE := 2.2		# metres from the middle of a door
 
@@ -36,6 +39,13 @@ func _ready() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		_hint_base = "WASD: move    Shift: run    Space: jump    E: use    Mouse: look    Esc: free mouse"
 	hint.text = _hint_base
+	# Graphics settings: button in the top-left corner, panel applies and saves the settings.
+	# While the panel is open, the touch controls ignore input so nothing happens behind it.
+	settings_menu = SettingsMenu.new()
+	settings_menu.name = "SettingsMenu"
+	ui.add_child(settings_menu)
+	settings_menu.open_changed.connect(_on_settings_open_changed)
+	settings_menu.setup(world, camera_rig.get_camera(), get_viewport())
 	# Villagers: build the path planner and place the people before we collect
 	# the usable things, so their group is complete.
 	village_life = VillageLife.new()
@@ -81,12 +91,18 @@ func _update_target() -> void:
 func get_interact_target() -> Node:
 	return _target
 
+func _on_settings_open_changed(is_open: bool) -> void:
+	touch_controls.set_blocked(is_open)
+	player_input.reset_pending()
+
 # Collect the usable things again (doors at start, plus villagers when they are ready).
 func _refresh_interactables() -> void:
 	_interactables = get_tree().get_nodes_in_group("interactable")
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _use_touch:
+		return
+	if settings_menu != null and settings_menu.is_open:
 		return
 	if event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED \

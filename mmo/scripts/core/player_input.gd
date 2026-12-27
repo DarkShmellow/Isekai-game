@@ -29,6 +29,13 @@ func _on_touch_jump() -> void:
 func _on_touch_interact() -> void:
 	_interact_latch = true
 
+# Forget any pending look, zoom, jump or use (for example when a menu opens).
+func reset_pending() -> void:
+	_look = Vector2.ZERO
+	_zoom = 0.0
+	_jump_latch = false
+	_interact_latch = false
+
 # Add a look delta in pixels (mouse movement or finger drag).
 func add_look(d: Vector2) -> void:
 	_look += d

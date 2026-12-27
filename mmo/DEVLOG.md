@@ -291,3 +291,88 @@ no combat, no saving, no multiplayer.
 - All villagers share one look (only one boy character part set exists in `Assets/mazat`),
   so they differ by size, name, role and lines only.
 - No city, no crafting, no shop or money, no saving, no combat, no multiplayer yet.
+
+## Milestone 2.7 — Village_Update_006 (27 Dec 2026) — DONE (headless checks pass)
+
+Goal: smarter villager navigation (whole-body clearance, steering around obstacles, the
+player and each other) and a graphics settings menu for phones. No new villager systems,
+no hunger/thirst/economy, no city, terrain expansion not started.
+
+### Created / changed
+
+- `scripts/npc/village_nav.gd`: the path graph now links two nodes only when a capsule
+  with the villager body size (`BODY_RADIUS` 0.36 m, height 1.6 m) can sweep between
+  them without touching anything (`segment_clear`, `cast_motion`). A gap narrower than
+  the body is never a link. New `spot_blocked()` (same capsule) for run-time checks and
+  `edge_pairs()` for tests. Doors and the player stay excluded. Links: 359 -> 250; all
+  18 test routes and every house/smith/farm door still connect. Same 42 nodes.
+- `scripts/npc/villager.gd`: steering before each step (`_steer`, `_way_clear`,
+  `_spot_free`). The way ahead is checked every frame with the body capsule; when it is
+  blocked the villager tries directions turned 28, 56 and 85 degrees to one side and then
+  the other, and keeps the chosen side for 0.75 s so it does not jitter. People (player +
+  other villagers) are avoided as circles of 0.38 m plus a 0.06 m pad by position, so the
+  villager walks around a player who stands in its path. If no direction is free it waits,
+  then re-plans the route (0.7 s), and after 3 failed routes uses `_small_step()` as a
+  last resort: at most 0.3 m toward the next path point, never into a solid. The old
+  teleport-to-waypoint is gone. Destination, day loop, doors, talk and walk animation are
+  unchanged.
+- `scripts/npc/village_life.gd`: gives every villager the list of the others (`others`).
+- `scripts/core/game_settings.gd` (new): `GameSettings`, one place for load/save/clamp/
+  apply of `quality` (Low: no MSAA, no sun shadows; Medium: 2x MSAA, 45 m shadows; High:
+  4x MSAA, 90 m shadows), `render_scale` (0.5-1.0, `Window.scaling_3d_scale`, works on
+  Android) and `render_distance` (50-220 m: camera far plane + depth fog start 55 % / end
+  98 % so far things fade into the haze instead of popping; sun shadow distance is capped
+  by it). Saved with ConfigFile in `user://settings.cfg`. First-run defaults: High / 100 %
+  / 180 m on PC, Medium / 85 % / 130 m on phones.
+- `scripts/ui/settings_menu.gd` (new): `SettingsMenu`, drawn in code (same style as
+  TouchControls): SETTINGS button in the top-left corner, panel with Graphics quality
+  buttons, two sliders with live preview and Close (X and Close button). Handles touch
+  and mouse itself, because the project does not emulate mouse clicks from touch. While
+  open it takes all input (`open_changed`), so the joystick, camera and other buttons do
+  not react behind it.
+- `scripts/ui/touch_controls.gd`: `set_blocked(true)` releases every finger, ignores
+  input and shows the controls dimmed while the settings panel is open.
+- `scripts/core/player_input.gd`: `reset_pending()` clears queued look, zoom, jump and use.
+- `scripts/core/game.gd`: adds the settings menu under `UI`, wires `open_changed` to
+  `touch_controls.set_blocked` and `player_input.reset_pending`, and ignores Esc while
+  the menu is open. `main.tscn`: hint line moved right of the SETTINGS button.
+- `tests/test_foundation.gd`: 199 -> 244 checks. New section J: every path link passes the
+  body clearance test, a 0.50 m gap is rejected and a 1.10 m gap is accepted, a villager
+  walks around the player (min gap 0.78 m, largest step 0.026 m), around a static box
+  (min 0.75 m), two villagers pass each other (min 0.82 m) and keep their destinations,
+  the last-resort step is at most 0.30 m. New section K: SETTINGS button position and
+  finger size, not on the joystick, touch tap opens the panel, joystick is dead behind
+  the open panel, Low/Medium/High change MSAA + sun shadows, render scale drag sets 60 %
+  on the 3D viewport, render distance drag sets 70 m on camera far plane + fog start/end
+  + shadow clamp, settings are saved, a fresh menu (restart) loads and applies them,
+  Close returns to gameplay and the joystick works again, mouse click opens and X closes,
+  original settings restored after the test. Sections I, G and the door/house checks still
+  pass, so houses, doors and talk are unchanged.
+
+### Checks run
+
+- `--import`: exit 0.
+- `tests/test_foundation.gd --fixed-fps 60`: 244 passed, 0 failed, exit 0.
+  Report: houses=5 stalls=3 fences=23 barrels=5 carts=2 meshes=1695 shapes=461 (world
+  only; the settings UI adds no meshes). Path graph: 42 nodes, 250 links.
+- Probe runs (deleted): inn entry with steering works; a 1-hour-village-day simulated run
+  of all 8 villagers (3600 frames) had no long freeze.
+- Smoke run `--headless --fixed-fps 60 --quit-after 240`: exit 0, `ISEKAI_READY`,
+  no script errors.
+- Patch v6 built with `tools/make_mmo_patch.sh 6`; `version.json` set to version 6.
+
+### Not verified / known issues
+
+- No GPU/display/phone here: the settings panel (drawing, touch drag of the sliders,
+  screen fit on a real phone), render-scale look, fog look, MSAA and shadow changes, and
+  the villagers steering in 3D have NOT been seen on a screen. No real phone FPS has been
+  measured; renderer cost of the steering is 1-2 capsule queries per walking villager per
+  physics frame (plus a few more only while steering).
+- Steering avoids the player and other villagers softly (they never push each other);
+  player and villagers can still stand in the same spot if the player walks into one.
+- Still a hand-built path graph, not a NavMesh. Villagers do not guarantee passing a
+  completely boxed-in corridor; after 3 failed routes they use a 0.3 m step at most.
+- Render distance only controls the far plane, fog and shadows; all village objects are
+  still in the scene (no per-object distance hiding yet).
+- All villagers share one look; no city, crafting, shop, money, saving, combat or
+  multiplayer.

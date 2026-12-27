@@ -33,6 +33,65 @@ func proc_frames(n: int) -> void:
 	for i in n:
 		await process_frame
 
+# One finger tap (press + release) at a canvas position, through the real input path.
+func touch_tap(pos: Vector2, index: int = 7) -> void:
+	var t := InputEventScreenTouch.new()
+	t.index = index
+	t.position = pos
+	t.pressed = true
+	root.push_input(t, true)
+	var u := InputEventScreenTouch.new()
+	u.index = index
+	u.position = pos
+	u.pressed = false
+	root.push_input(u, true)
+
+# One finger drag (press, move, release) through the real input path.
+func touch_drag(index: int, from: Vector2, to: Vector2) -> void:
+	var t := InputEventScreenTouch.new()
+	t.index = index
+	t.position = from
+	t.pressed = true
+	root.push_input(t, true)
+	var d := InputEventScreenDrag.new()
+	d.index = index
+	d.position = to
+	d.relative = to - from
+	root.push_input(d, true)
+	var u := InputEventScreenTouch.new()
+	u.index = index
+	u.position = to
+	u.pressed = false
+	root.push_input(u, true)
+
+# One left mouse click (press + release) at a canvas position.
+func mouse_click(pos: Vector2) -> void:
+	var p := InputEventMouseButton.new()
+	p.button_index = MOUSE_BUTTON_LEFT
+	p.pressed = true
+	p.position = pos
+	root.push_input(p, true)
+	var r := InputEventMouseButton.new()
+	r.button_index = MOUSE_BUTTON_LEFT
+	r.pressed = false
+	r.position = pos
+	root.push_input(r, true)
+
+# Solid test box on layer 1 (blocks the player, villagers and their clearance probes).
+func add_test_box(pos: Vector3, box_size: Vector3, box_name: String) -> StaticBody3D:
+	var b := StaticBody3D.new()
+	b.name = box_name
+	b.collision_layer = 1
+	b.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = box_size
+	cs.shape = bs
+	b.add_child(cs)
+	b.position = pos
+	game.add_child(b)
+	return b
+
 # Press the touch stick with a finger at stick_home + offset (offset in pixels).
 func stick_push(tc: TouchControls, index: int, offset: Vector2) -> void:
 	var home := tc.stick_home()
@@ -1215,6 +1274,167 @@ func run() -> void:
 			check(vl_leave_open and vl_leave_out, "villager opens the door from inside and walks out (open=%s out=%s)" % [vl_leave_open, vl_leave_out])
 			check(vl_leave_out and not vl_d4.is_open, "villager closes the door after leaving")
 
+	# ---------- J. update 006: NPC obstacle avoidance and body clearance ----------
+	if vl_life != null and vl_life.built:
+		var jn: VillageNav = vl_life.nav
+		# every path link passes the full-body clearance test
+		var j_edges_bad := 0
+		for ep in jn.edge_pairs():
+			if not jn.segment_clear(jn.points[ep.x], jn.points[ep.y]):
+				j_edges_bad += 1
+		check(jn.edge_pairs().size() >= 150 and j_edges_bad == 0, "every path link fits the villager body (links=%d bad=%d)" % [jn.edge_pairs().size(), j_edges_bad])
+		# park everybody for the steering checks
+		vl_life.set_paused(true)
+		for jv in vl_life.npcs:
+			jv.set_physics_process(false)
+			jv.global_position = village.get_marker("road_north") + Vector3(3.0 + jv.get_index() * 0.45, 0.3, 0.0)
+		await frames(3)
+		# narrow gap: find open ground with a clear line and open sides
+		var j_gap_base := false
+		var j_gx := 0.0
+		var j_gz := 0.0
+		var j_gy := 0.0
+		for cand in [Vector3(3.0, 0.0, -22.0), Vector3(4.0, 0.0, -23.0), Vector3(2.0, 0.0, -21.0), Vector3(-24.0, 0.0, -2.0), Vector3(24.0, 0.0, 6.0)]:
+			var wp2: Vector3 = village.to_global(cand)
+			var gy2 := world.ground_height(wp2.x, wp2.z)
+			var a0 := Vector3(wp2.x - 2.0, gy2 + 0.05, wp2.z)
+			var b0 := Vector3(wp2.x + 2.0, gy2 + 0.05, wp2.z)
+			if not jn.segment_clear(a0, b0):
+				continue
+			var ok2 := true
+			for dx in [-1.0, 0.0, 1.0]:
+				for dz in [-1.1, 1.1]:
+					if jn.spot_blocked(Vector3(wp2.x + dx, gy2 + 0.05, wp2.z + dz)):
+						ok2 = false
+			if ok2:
+				j_gx = wp2.x
+				j_gz = wp2.z
+				j_gy = gy2
+				j_gap_base = true
+				break
+		check(j_gap_base, "found open ground for the narrow-gap check")
+		if j_gap_base:
+			var j_a := Vector3(j_gx - 2.0, j_gy + 0.05, j_gz)
+			var j_b := Vector3(j_gx + 2.0, j_gy + 0.05, j_gz)
+			# two walls on either side of the path: the gap is the passage between them
+			# gap 0.50 m: too narrow for the 0.72 m body
+			var wl1 := add_test_box(Vector3(j_gx, j_gy + 0.8, j_gz - 0.40), Vector3(2.4, 2.0, 0.3), "TestWallL1")
+			var wr1 := add_test_box(Vector3(j_gx, j_gy + 0.8, j_gz + 0.40), Vector3(2.4, 2.0, 0.3), "TestWallR1")
+			await frames(3)
+			check(not jn.segment_clear(j_a, j_b), "a gap too narrow for the body is rejected (0.50 m)")
+			wl1.queue_free()
+			wr1.queue_free()
+			await frames(3)
+			# gap 1.10 m between the walls: fits the body
+			var wl2 := add_test_box(Vector3(j_gx, j_gy + 0.8, j_gz - 0.70), Vector3(2.4, 2.0, 0.3), "TestWallL2")
+			var wr2 := add_test_box(Vector3(j_gx, j_gy + 0.8, j_gz + 0.70), Vector3(2.4, 2.0, 0.3), "TestWallR2")
+			await frames(3)
+			check(jn.segment_clear(j_a, j_b), "a gap wide enough for the body is accepted (1.10 m)")
+			wl2.queue_free()
+			wr2.queue_free()
+			await frames(3)
+		# a villager walks around the player who stands in the path
+		var jk: Villager = vl_life.villager_named("Kito")
+		var j_start := jn.named_point("road_north") + Vector3(0.0, 0.08, 0.0)
+		jk.global_position = j_start
+		jk.velocity = Vector3.ZERO
+		jk.start_trip("plaza")
+		await frames(2)
+		var j_dir := jk._route[0] - j_start
+		j_dir.y = 0.0
+		j_dir = j_dir.normalized()
+		var j_player_at := j_start + j_dir * 0.9
+		player.teleport(Vector3(j_player_at.x, world.ground_height(j_player_at.x, j_player_at.z) + 0.1, j_player_at.z))
+		await frames(3)
+		jk._prev_pos = jk.global_position
+		jk.set_physics_process(true)
+		var j_min_p := 99.0
+		var j_passed := false
+		var j_max_step := 0.0
+		var j_last := jk.global_position
+		for jf in 540:
+			await physics_frame
+			j_min_p = minf(j_min_p, Vector2(jk.global_position.x - player.global_position.x, jk.global_position.z - player.global_position.z).length())
+			j_max_step = maxf(j_max_step, Vector2(jk.global_position.x - j_last.x, jk.global_position.z - j_last.z).length())
+			j_last = jk.global_position
+			if (jk.global_position - j_start).dot(j_dir) > (player.global_position - j_start).dot(j_dir) + 0.5:
+				j_passed = true
+		jk.set_physics_process(false)
+		check(j_passed, "a villager walks around the player who blocks the path")
+		check(j_min_p > 0.55, "the villager keeps a body gap from the player (min %.2f m)" % j_min_p)
+		check(j_max_step < 0.12, "no teleporting while walking around the player (largest step %.3f m)" % j_max_step)
+		check(jk.destination == "plaza", "the villager keeps its destination after going around the player")
+		player.teleport(world.get_spawn_position())
+		await frames(3)
+		# a villager walks around a static obstacle on its path
+		jk.global_position = j_start
+		jk.velocity = Vector3.ZERO
+		jk.start_trip("plaza")
+		await frames(2)
+		var j_box_at := j_start + j_dir * 1.1
+		var j_box := add_test_box(Vector3(j_box_at.x, world.ground_height(j_box_at.x, j_box_at.z) + 0.7, j_box_at.z), Vector3(0.7, 1.4, 0.7), "TestObstacle")
+		await frames(3)
+		jk._prev_pos = jk.global_position
+		jk.set_physics_process(true)
+		var j_min_b := 99.0
+		var j_past := false
+		var j_max_step2 := 0.0
+		j_last = jk.global_position
+		for jf2 in 600:
+			await physics_frame
+			j_min_b = minf(j_min_b, Vector2(jk.global_position.x - j_box_at.x, jk.global_position.z - j_box_at.z).length())
+			j_max_step2 = maxf(j_max_step2, Vector2(jk.global_position.x - j_last.x, jk.global_position.z - j_last.z).length())
+			j_last = jk.global_position
+			if (jk.global_position - j_start).dot(j_dir) > (j_box_at - j_start).dot(j_dir) + 0.9:
+				j_past = true
+		jk.set_physics_process(false)
+		j_box.queue_free()
+		await frames(3)
+		check(j_past, "a villager walks around a static obstacle on its path")
+		check(j_min_b > 0.55, "the villager keeps clear of the obstacle (min %.2f m)" % j_min_b)
+		check(j_max_step2 < 0.12, "no teleporting while walking around the obstacle (largest step %.3f m)" % j_max_step2)
+		check(jk.destination == "plaza", "the villager keeps its destination after going around the obstacle")
+		# two villagers meet head-on: both step aside and keep walking
+		var ja: Villager = vl_life.villager_named("Kito")
+		var jb: Villager = vl_life.villager_named("Nia")
+		var sa2 := jn.named_point("road_north") + Vector3(0.0, 0.08, 0.0)
+		ja.global_position = sa2
+		ja.velocity = Vector3.ZERO
+		ja.start_trip("plaza")
+		await frames(2)
+		var sb2 := sa2 + j_dir * 3.0
+		sb2.y = world.ground_height(sb2.x, sb2.z) + 0.08
+		jb.global_position = sb2
+		jb.velocity = Vector3.ZERO
+		jb.start_trip("road_north")
+		await frames(2)
+		ja.set_physics_process(true)
+		jb.set_physics_process(true)
+		var j_pair := 99.0
+		for jf3 in 540:
+			await physics_frame
+			j_pair = minf(j_pair, Vector2(ja.global_position.x - jb.global_position.x, ja.global_position.z - jb.global_position.z).length())
+		ja.set_physics_process(false)
+		jb.set_physics_process(false)
+		var ja_moved := Vector2(ja.global_position.x - sa2.x, ja.global_position.z - sa2.z).length()
+		var jb_moved := Vector2(jb.global_position.x - sb2.x, jb.global_position.z - sb2.z).length()
+		check(ja_moved > 2.0 and jb_moved > 2.0, "two villagers pass each other and both keep walking (%.1f m, %.1f m)" % [ja_moved, jb_moved])
+		check(j_pair > 0.5, "two villagers stay apart while passing (min %.2f m)" % j_pair)
+		check(ja.destination == "plaza" and jb.destination == "road_north", "both villagers keep their destination")
+		# last resort: the small position correction is short and never a jump
+		var jr: Villager = vl_life.villager_named("Toma")
+		jr.global_position = j_start
+		jr.velocity = Vector3.ZERO
+		jr.start_trip("plaza")
+		await frames(2)
+		var j_before := jr.global_position
+		jr._small_step()
+		var j_step := Vector2(jr.global_position.x - j_before.x, jr.global_position.z - j_before.z).length()
+		check(j_step > 0.0 and j_step <= Villager.LAST_STEP + 0.01, "last-resort correction is a small step (%.2f m, max %.2f m)" % [j_step, Villager.LAST_STEP])
+		# villagers go back to their normal day
+		vl_life.reset_day()
+		await frames(3)
+
 	# walking on uneven ground outside the village
 	var spot := Vector2.ZERO
 	var best_slope := 0.0
@@ -1300,7 +1520,107 @@ func run() -> void:
 	check(shapes < 900, "collision shape count stays in a mobile budget (%d shapes)" % shapes)
 	print("  village: houses=%d stalls=%d fences=%d barrels=%d carts=%d meshes=%d shapes=%d" % [village.houses.size(), village.market_stalls.size(), village.fences.size(), village.barrels.size(), village.carts.size(), meshes, shapes])
 
+	# ---------- K. update 006: graphics settings menu (quality, render scale, render distance) ----------
+	var sm: SettingsMenu = game.get_node_or_null("UI/SettingsMenu") as SettingsMenu
+	check(sm != null and sm.built, "settings menu node exists and is built")
+	if sm != null and sm.built:
+		var tc3: TouchControls = game.get_node("UI/TouchControls") as TouchControls
+		var kwin := root as Window
+		var kcam := root.get_camera_3d()
+		var kenv: Environment = world.world_environment.environment
+		var ksun: DirectionalLight3D = world.sun
+		var k_before: Dictionary = sm.settings.duplicate()
+		var k_btn := SettingsMenu.BTN_RECT
+		check(k_btn.position.x < 40.0 and k_btn.position.y < 40.0 and k_btn.size.x >= 44.0 and k_btn.size.y >= 44.0, "settings button sits in the top-left corner and is finger sized (%s)" % k_btn)
+		var k_home0 := tc3.stick_home()
+		check(k_btn.get_center().distance_to(k_home0) > tc3.stick_radius() + 100.0, "settings button does not overlap the joystick")
+		# touch tap on the button opens the panel; gameplay controls stop behind it
+		tc3.visible = true
+		touch_tap(k_btn.get_center(), 10)
+		await frames(2)
+		check(sm.is_open, "a touch on the top-left settings button opens the menu")
+		check(tc3.blocked, "touch controls are blocked while the menu is open")
+		var k_panel := sm.panel_rect()
+		check(k_panel.position.x >= 0.0 and k_panel.position.y >= 0.0 and k_panel.end.x <= sm.size.x and k_panel.end.y <= sm.size.y, "the settings panel fits on the screen (%s in %s)" % [k_panel, sm.size])
+		stick_push(tc3, 11, Vector2(0.0, -80.0))
+		await frames(3)
+		check(tc3.move == Vector2.ZERO, "the joystick does not move behind the open menu")
+		stick_release(tc3, 11, Vector2(0.0, -80.0))
+		await frames(2)
+		# quality presets (Low / Medium / High) change MSAA and sun shadows and save
+		touch_tap(sm.quality_rect(0).get_center(), 12)
+		await frames(2)
+		check(int(sm.settings["quality"]) == 0 and kwin.msaa_3d == Viewport.MSAA_DISABLED and not ksun.shadow_enabled, "Low quality turns MSAA and sun shadows off")
+		check(int(GameSettings.load_settings(sm.save_path)["quality"]) == 0, "the quality choice is saved to the settings file")
+		touch_tap(sm.quality_rect(1).get_center(), 13)
+		await frames(2)
+		check(int(sm.settings["quality"]) == 1 and kwin.msaa_3d == Viewport.MSAA_2X and ksun.shadow_enabled and ksun.directional_shadow_max_distance <= 45.0, "Medium quality uses 2x MSAA and short sun shadows")
+		touch_tap(sm.quality_rect(2).get_center(), 14)
+		await frames(2)
+		check(int(sm.settings["quality"]) == 2 and kwin.msaa_3d == Viewport.MSAA_4X and ksun.shadow_enabled, "High quality uses 4x MSAA and long sun shadows")
+		# render scale slider (drag on touch)
+		var ktr := sm.scale_track_rect()
+		var k_from := Vector2(ktr.position.x + ktr.size.x * 0.9, ktr.position.y + ktr.size.y * 0.5)
+		var k_to := Vector2(ktr.position.x + ktr.size.x * 0.2, ktr.position.y + ktr.size.y * 0.5)
+		touch_drag(15, k_from, k_to)
+		await frames(2)
+		near(float(sm.settings["render_scale"]), 0.6, 0.001, "render scale slider sets 60 %")
+		near(kwin.scaling_3d_scale, 0.6, 0.001, "render scale is applied to the 3D viewport")
+		near(float(GameSettings.load_settings(sm.save_path)["render_scale"]), 0.6, 0.001, "render scale is saved")
+		# render distance slider (drag on touch): camera far plane + fog + shadow clamp
+		var kdt := sm.distance_track_rect()
+		var kd_from := Vector2(kdt.position.x + kdt.size.x * 0.5, kdt.position.y + kdt.size.y * 0.5)
+		var kd_to := Vector2(kdt.position.x + kdt.size.x * 0.1, kdt.position.y + kdt.size.y * 0.5)
+		touch_drag(16, kd_from, kd_to)
+		await frames(2)
+		var k_rd := float(sm.settings["render_distance"])
+		near(k_rd, 70.0, 0.01, "render distance slider sets 70 m")
+		near(kcam.far, k_rd, 0.01, "render distance is applied to the camera far plane")
+		near(kenv.fog_depth_end, k_rd * GameSettings.FOG_END_FRACTION, 0.05, "far fog fades objects out before the far plane")
+		near(kenv.fog_depth_begin, k_rd * GameSettings.FOG_BEGIN_FRACTION, 0.05, "fog starts at the set part of the render distance")
+		near(ksun.directional_shadow_max_distance, minf(90.0, k_rd), 0.01, "sun shadow distance follows the render distance")
+		near(float(GameSettings.load_settings(sm.save_path)["render_distance"]), 70.0, 0.01, "render distance is saved")
+		# a fresh menu (simulates a game restart) loads the same saved settings
+		var k_reload := SettingsMenu.new()
+		k_reload.name = "SettingsReloadTest"
+		(ui_parent(sm)).add_child(k_reload)
+		k_reload.setup(world, kcam, kwin, sm.save_path)
+		check(int(k_reload.settings["quality"]) == 2 and is_equal_approx(float(k_reload.settings["render_scale"]), 0.6) and is_equal_approx(float(k_reload.settings["render_distance"]), 70.0), "a fresh menu loads the saved settings after a restart")
+		near(kwin.scaling_3d_scale, 0.6, 0.001, "saved render scale is applied again at start")
+		near(kcam.far, 70.0, 0.01, "saved render distance is applied again at start")
+		check(not k_reload.is_open, "the settings panel starts closed")
+		k_reload.get_parent().remove_child(k_reload)
+		k_reload.queue_free()
+		await frames(2)
+		# close button returns to gameplay and the joystick works again
+		touch_tap(sm.close_button_rect().get_center(), 17)
+		await frames(2)
+		check(not sm.is_open and not tc3.blocked, "Close returns to gameplay (menu closed, controls free)")
+		stick_push(tc3, 21, Vector2(0.0, -80.0))
+		await frames(3)
+		check(tc3.move.length() > 0.5, "the joystick works again after closing the settings")
+		stick_release(tc3, 21, Vector2(0.0, -80.0))
+		await frames(2)
+		check(tc3.move == Vector2.ZERO, "releasing the stick stops the move input")
+		tc3.visible = false
+		# PC mouse: click opens, X closes
+		mouse_click(k_btn.get_center())
+		await frames(2)
+		check(sm.is_open, "a mouse click on the settings button opens the menu (PC)")
+		mouse_click(sm.close_x_rect().get_center())
+		await frames(2)
+		check(not sm.is_open, "the X button closes the menu")
+		# put the settings back the way they were before the test
+		sm.settings = k_before.duplicate()
+		GameSettings.apply(sm.settings, kwin, world, kcam)
+		GameSettings.save_settings(sm.settings, sm.save_path)
+		sm.queue_redraw()
+
 	finish()
+
+# The CanvasLayer that holds the settings menu (UI).
+func ui_parent(n: Node) -> Node:
+	return n.get_parent()
 
 func finish() -> void:
 	player = null

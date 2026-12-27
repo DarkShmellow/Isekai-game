@@ -97,6 +97,9 @@ func _build_now() -> void:
 		v.begin_at(str(entry["work"]), float(entry["stay_work"]) + 2.0 + i * 3.5)
 		npcs.append(v)
 		i += 1
+	# every villager can see the others for soft avoidance
+	for v2 in npcs:
+		v2.others = npcs
 	built = true
 	npcs_ready.emit()
 

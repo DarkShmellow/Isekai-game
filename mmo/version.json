@@ -1,9 +1,9 @@
 {
-  "version": 5,
+  "version": 6,
   "date": "2026-12-27",
-  "commit": "Village_Life_001",
-  "note": "Village Life: 8 named villagers walk the village paths, open and close house doors, and talk to the player with E/USE; warm lantern lights in houses and a forge light.",
-  "pck": "updates/v5.pck",
-  "pck_sha256": "d8240190d30ed998e7412e0edab148d86248875e8a59b0d048e796180c03eafd",
-  "pck_size": 213508
+  "commit": "Village_Update_006",
+  "note": "Village Update 006: smarter NPC navigation (whole-body clearance, steer around walls, props, the player and other villagers, small last-resort step) and a Settings menu in the top-left corner (quality Low/Medium/High, render scale, render distance, saved).",
+  "pck": "updates/v6.pck",
+  "pck_sha256": "ff6cbaedd3ffb7b981c81eb115d0602a723ebf7e7442a256a32b4f688b4000f6",
+  "pck_size": 232328
 }

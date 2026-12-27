@@ -14,6 +14,7 @@ const MOUSE_ID := 100000	# mouse acts as one extra finger, for testing touch mod
 var move := Vector2.ZERO	# stick output, length 0..1
 var run_toggled := false
 var interact_active := false	# true when a door or other usable thing is in reach
+var blocked := false			# true while the settings menu is open
 
 var _stick_touch := -1
 var _look_touch := -1
@@ -47,8 +48,22 @@ func interact_center() -> Vector2:
 	var r := button_radius()
 	return jump_center() + Vector2(0.0, -r * 2.8)
 
+# The settings menu is open: let go of every finger and ignore input until it closes.
+func set_blocked(want: bool) -> void:
+	if blocked == want:
+		return
+	blocked = want
+	if blocked:
+		_stick_touch = -1
+		_look_touch = -1
+		_jump_touch = -1
+		_run_touch = -1
+		_interact_touch = -1
+		move = Vector2.ZERO
+		queue_redraw()
+
 func _input(event: InputEvent) -> void:
-	if not visible or not is_visible_in_tree():
+	if blocked or not visible or not is_visible_in_tree():
 		return
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
@@ -142,23 +157,25 @@ func _draw() -> void:
 	# stick
 	var r := stick_radius()
 	var home := stick_home()
-	draw_circle(home, r, Color(1, 1, 1, 0.12))
-	draw_arc(home, r, 0.0, TAU, 48, Color(1, 1, 1, 0.5), 3.0, true)
+	var dim := 0.45 if blocked else 1.0
+	draw_circle(home, r, Color(1, 1, 1, 0.12 * dim))
+	draw_arc(home, r, 0.0, TAU, 48, Color(1, 1, 1, 0.5 * dim), 3.0, true)
 	var knob := home + Vector2(move.x, -move.y) * (r * 0.55)
-	draw_circle(knob, r * 0.38, Color(0.90, 0.93, 0.97, 0.85))
-	draw_arc(knob, r * 0.38, 0.0, TAU, 32, Color(1, 1, 1, 0.9), 2.0, true)
+	draw_circle(knob, r * 0.38, Color(0.90, 0.93, 0.97, 0.85 * dim))
+	draw_arc(knob, r * 0.38, 0.0, TAU, 32, Color(1, 1, 1, 0.9 * dim), 2.0, true)
 	# jump button
 	var br := button_radius()
 	var jc := jump_center()
-	draw_circle(jc, br, Color(1, 1, 1, 0.18 if _jump_touch < 0 else 0.38))
-	draw_arc(jc, br, 0.0, TAU, 40, Color(1, 1, 1, 0.65), 3.0, true)
-	_draw_label(font, "JUMP", jc, 20)
+	draw_circle(jc, br, Color(1, 1, 1, (0.18 if _jump_touch < 0 else 0.38) * dim))
+	draw_arc(jc, br, 0.0, TAU, 40, Color(1, 1, 1, 0.65 * dim), 3.0, true)
+	_draw_label(font, "JUMP", jc, 20, dim)
 	# run button
 	var rc := run_center()
 	var run_col := Color(0.35, 0.85, 0.45, 0.55) if run_toggled else Color(1, 1, 1, 0.18)
+	run_col.a *= dim
 	draw_circle(rc, br, run_col)
-	draw_arc(rc, br, 0.0, TAU, 40, Color(1, 1, 1, 0.65), 3.0, true)
-	_draw_label(font, "RUN", rc, 20)
+	draw_arc(rc, br, 0.0, TAU, 40, Color(1, 1, 1, 0.65 * dim), 3.0, true)
+	_draw_label(font, "RUN", rc, 20, dim)
 	# USE button (above JUMP). Bright when a door is near, dim otherwise.
 	var uc := interact_center()
 	var use_a := 0.18
@@ -167,13 +184,14 @@ func _draw() -> void:
 	elif interact_active:
 		use_a = 0.34
 	var use_col := Color(0.95, 0.80, 0.35, 0.60) if interact_active else Color(1, 1, 1, use_a)
+	use_col.a *= dim
 	draw_circle(uc, br, use_col)
-	draw_arc(uc, br, 0.0, TAU, 40, Color(1, 1, 1, 0.65 if interact_active else 0.4), 3.0, true)
-	_draw_label(font, "USE", uc, 20)
+	draw_arc(uc, br, 0.0, TAU, 40, Color(1, 1, 1, (0.65 if interact_active else 0.4) * dim), 3.0, true)
+	_draw_label(font, "USE", uc, 20, dim)
 
-func _draw_label(font: Font, text: String, center: Vector2, font_size: int) -> void:
+func _draw_label(font: Font, text: String, center: Vector2, font_size: int, alpha: float = 1.0) -> void:
 	if font == null:
 		return
 	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
 	var pos := Vector2(center.x - text_size.x * 0.5, center.y + font_size * 0.36)
-	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1, 0.92))
+	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1, 0.92 * alpha))
