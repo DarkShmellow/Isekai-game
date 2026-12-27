@@ -1,9 +1,9 @@
 {
-  "version": 4,
-  "date": "2026-12-26",
-  "commit": "Village_Prototype_001_Polished",
-  "note": "Village Prototype 001 Polished: centred scarecrow, clean doorways, bigger furnished houses (5 layouts), interactive hinged doors (E/F or USE), detailed blacksmith interior, momentum-based air control.",
-  "pck": "updates/v4.pck",
-  "pck_sha256": "acf2358692a1d9b69eea51eef299d47484e74eccd5715006b5d18601aabbc33e",
-  "pck_size": 191660
+  "version": 5,
+  "date": "2026-12-27",
+  "commit": "Village_Life_001",
+  "note": "Village Life: 8 named villagers walk the village paths, open and close house doors, and talk to the player with E/USE; warm lantern lights in houses and a forge light.",
+  "pck": "updates/v5.pck",
+  "pck_sha256": "d8240190d30ed998e7412e0edab148d86248875e8a59b0d048e796180c03eafd",
+  "pck_size": 213508
 }

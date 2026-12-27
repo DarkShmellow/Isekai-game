@@ -660,6 +660,18 @@ func run() -> void:
 			scenes_ok = false
 			print("  missing village scene: ", sp)
 	check(scenes_ok, "reusable village scenes exist (%d)" % scene_paths.size())
+	# Park the villagers during the static village checks (doors, walks, rays): a villager
+	# must not open a test door or stand in a test ray. Section I wakes them up again.
+	var vl_life: VillageLife = game.village_life
+	if vl_life != null and vl_life.built:
+		vl_life.set_paused(true)
+		var vl_park: Vector3 = village.get_marker("road_north")
+		for vl_i in vl_life.npcs.size():
+			vl_life.npcs[vl_i].global_position = vl_park + Vector3(1.2 + vl_i * 0.12, 0.3, 0.0)
+		# and close any door a villager already opened on its way home
+		for vl_hc in village.houses:
+			vl_hc.door.close_door()
+		await frames(45)
 	check(village.houses.size() >= 4, "several houses (got %d)" % village.houses.size())
 	check(village.market_stalls.size() >= 3, "marketplace with stalls (got %d)" % village.market_stalls.size())
 	check(village.well != null, "central well landmark exists")
@@ -1040,6 +1052,168 @@ func run() -> void:
 	if not hrack.is_empty() and hrack.get("collider") == smith:
 		rack_z = smith.to_local(hrack["position"] as Vector3).z
 	check(rack_z > 1.0 and rack_z < 1.9, "blacksmith weapon rack sits on the right and has collision (z %.2f)" % rack_z)
+
+	# ---------- I. village life: path graph, villagers, talk, NPC doors, interior lights ----------
+	if vl_life != null and vl_life.built:
+		vl_life.reset_day()
+		await frames(3)
+	check(vl_life != null and vl_life.built, "village life node is built")
+	if vl_life != null and vl_life.built:
+		var vl_nav: VillageNav = vl_life.nav
+		check(vl_nav != null and vl_nav.node_count() >= 30 and vl_nav.edge_count() > 80,
+			"path graph is built (nodes=%d edges=%d)" % [vl_nav.node_count() if vl_nav != null else 0, vl_nav.edge_count() if vl_nav != null else 0])
+		var vl_pairs := [
+			["spawn", "house_1_door"], ["spawn", "house_2_door"], ["spawn", "house_3_door"],
+			["spawn", "house_4_door"], ["spawn", "house_5_door"],
+			["house_1_door", "house_1_inside"], ["house_2_door", "house_2_inside"],
+			["house_3_door", "house_3_inside"], ["house_4_door", "house_4_inside"],
+			["house_5_door", "house_5_inside"],
+			["spawn", "blacksmith_door"], ["blacksmith_door", "blacksmith_inside"],
+			["spawn", "farm_gate"], ["farm_gate", "farm_inside"],
+			["house_1_inside", "house_4_inside"], ["house_5_inside", "market_1"],
+			["road_south", "market_3"], ["well", "market_2"],
+		]
+		var vl_routes_ok := 0
+		for vl_pair in vl_pairs:
+			var vl_r: PackedVector3Array = vl_nav.route(vl_nav.named_point(vl_pair[0]), vl_nav.named_point(vl_pair[1]))
+			if vl_r.size() > 0:
+				vl_routes_ok += 1
+		check(vl_routes_ok == vl_pairs.size(), "path graph connects doors, houses, smith, farm and stalls (%d/%d)" % [vl_routes_ok, vl_pairs.size()])
+		# every straight step of a real walk route is clear of walls and props (doors left out)
+		var vl_door_rids: Array[RID] = [player.get_rid()]
+		for vl_d in vl_life.npcs[0].doors:
+			vl_door_rids.append(vl_d.get_rid())
+		var vl_steps := 0
+		var vl_blocked := 0
+		for vl_pair2 in [["house_1_inside", "market_2"], ["house_4_inside", "well"], ["house_5_inside", "market_1"], ["farm_inside", "blacksmith_inside"]]:
+			var vl_path: PackedVector3Array = vl_nav.route(vl_nav.named_point(vl_pair2[0]), vl_nav.named_point(vl_pair2[1]))
+			var vl_prev: Vector3 = vl_nav.named_point(vl_pair2[0])
+			for vl_pt in vl_path:
+				vl_steps += 1
+				for vl_hh in [0.45, 1.0, 1.65]:
+					var vl_q := PhysicsRayQueryParameters3D.create(vl_prev + Vector3.UP * vl_hh, vl_pt + Vector3.UP * vl_hh, 1, vl_door_rids)
+					if not pspace.intersect_ray(vl_q).is_empty():
+						vl_blocked += 1
+						break
+				vl_prev = vl_pt
+		check(vl_steps >= 4 and vl_blocked == 0, "path steps are clear of walls and props (%d steps, %d blocked)" % [vl_steps, vl_blocked])
+
+		# villagers: placed, named, anime look, on the ground, on their own layer
+		check(vl_life.npcs.size() >= 6, "villagers are placed in the village (got %d)" % vl_life.npcs.size())
+		var vl_group_ok := true
+		var vl_look_ok := true
+		var vl_ground_ok := true
+		var vl_layer_ok := true
+		for vl_v in vl_life.npcs:
+			if vl_v.display_name == "" or not vl_v.is_in_group("interactable") or not vl_v.is_in_group("npcs"):
+				vl_group_ok = false
+			if vl_v.visual == null or vl_v.visual.char == null or vl_v.visual.name_label == null or vl_v.visual.name_label.text != vl_v.display_name:
+				vl_look_ok = false
+			if absf(vl_v.global_position.y - world.ground_height(vl_v.global_position.x, vl_v.global_position.z)) > 0.4:
+				vl_ground_ok = false
+			if vl_v.collision_layer != 0 or vl_v.collision_mask != 1:
+				vl_layer_ok = false
+		check(vl_group_ok, "every villager has a name, a talk group and a work spot")
+		check(vl_look_ok, "every villager shows the anime look with a name tag")
+		check(vl_ground_ok, "every villager stands on the village ground")
+		check(vl_layer_ok and (player.collision_mask & 2) == 0, "villagers are on their own layer (never block the player or path rays)")
+
+		# warm interior lights: one per lantern, no shadows, short range; forge light too
+		var vl_lights_ok := true
+		var vl_light_count := 0
+		for vl_hs in village.houses:
+			var vl_hl: Array = vl_hs.interior_lights
+			if vl_hl.is_empty() or (vl_hs.interior_style == 3 and vl_hl.size() != 2):
+				vl_lights_ok = false
+			for vl_l in vl_hl:
+				vl_light_count += 1
+				if vl_l.shadow_enabled or vl_l.omni_range > 5.5 or vl_l.light_energy < 0.5 or vl_l.light_energy > 1.5:
+					vl_lights_ok = false
+		check(vl_lights_ok and vl_light_count >= 5, "every house has warm lantern lights with cheap settings (lights=%d)" % vl_light_count)
+		var vl_fl: OmniLight3D = smith.forge_light
+		check(vl_fl != null and not vl_fl.shadow_enabled and vl_fl.omni_range <= 5.5 and vl_fl.light_energy > 0.5, "blacksmith has a warm forge light (no shadows)")
+
+		# talk to a villager through the real input path (E / USE): hint, line, bubble
+		var vl_mira: Villager = vl_life.villager_named("Mira")
+		check(vl_mira != null, "Mira the innkeeper exists")
+		if vl_mira != null:
+			var vl_px := vl_mira.global_position.x + 1.0
+			var vl_pz := vl_mira.global_position.z
+			player.teleport(Vector3(vl_px, world.ground_height(vl_px, vl_pz) + 0.25, vl_pz))
+			await frames(8)
+			var vl_hint: Label = game.get_node("UI/Hint") as Label
+			check(game.get_interact_target() == vl_mira, "a villager in reach becomes the use target")
+			check(vl_hint.text.ends_with("talk to Mira"), "hint shows what USE does near a villager ('%s')" % vl_hint.text)
+			var vl_key := InputEventAction.new()
+			vl_key.action = "interact"
+			vl_key.pressed = true
+			root.push_input(vl_key, true)
+			await frames(4)
+			check(vl_mira.last_line != "" and vl_mira.lines.has(vl_mira.last_line), "pressing E/USE near a villager makes it talk ('%s')" % vl_mira.last_line)
+			check(vl_mira.is_talking() and vl_mira.visual.bubble_label.visible and vl_mira.visual.bubble_label.text == vl_mira.last_line, "a talk bubble shows the line above the head")
+			await frames(280)
+			check(not vl_mira.is_talking() and not vl_mira.visual.bubble_label.visible, "the talk bubble hides again after a few seconds")
+
+		# villagers walk the village by themselves and stay on the ground
+		var vl_start := {}
+		for vl_v2 in vl_life.npcs:
+			vl_start[vl_v2] = vl_v2.global_position
+		var vl_moved := 0
+		var vl_walked_frames := 0
+		var vl_still_grounded := true
+		for vl_f in 1800:
+			await physics_frame
+			if vl_life.walking_count() > 0:
+				vl_walked_frames += 1
+			if vl_f % 60 == 59:
+				var vl_any := 0
+				for vl_v3 in vl_life.npcs:
+					if (vl_v3.global_position - (vl_start[vl_v3] as Vector3)).length() > 1.5:
+						vl_any += 1
+					if absf(vl_v3.global_position.y - world.ground_height(vl_v3.global_position.x, vl_v3.global_position.z)) > 0.6:
+						vl_still_grounded = false
+				vl_moved = maxi(vl_moved, vl_any)
+				if vl_moved >= 2 and vl_walked_frames > 120:
+					break
+		check(vl_moved >= 2, "villagers walk the village by themselves (%d moved, %d walking frames)" % [vl_moved, vl_walked_frames])
+		check(vl_still_grounded, "walking villagers stay on the ground")
+
+		# NPC door use: walk into the inn (door opens, closes behind), then walk out again
+		if vl_mira != null:
+			var vl_h4: VillageHouse = village.houses[3]
+			var vl_d4: VillageDoor = vl_h4.door
+			vl_d4.close_door()
+			player.teleport(village.get_marker("spawn") + Vector3(0.0, 0.25, 0.0))
+			await frames(45)
+			vl_mira.global_position = vl_nav.named_point("house_4_door")
+			vl_mira.start_trip("house_4_inside")
+			var vl_enter_open := false
+			var vl_enter_inside := false
+			for vl_f2 in 480:
+				await physics_frame
+				if vl_d4.is_open:
+					vl_enter_open = true
+				var vl_loc := vl_h4.to_local(vl_mira.global_position)
+				if absf(vl_loc.x) < vl_h4.width * 0.5 - 0.3 and absf(vl_loc.z) < vl_h4.depth * 0.5 - 0.3:
+					vl_enter_inside = true
+				if vl_enter_inside and not vl_d4.is_open and vl_mira._wait_t > 0.0:
+					break
+			check(vl_enter_open and vl_enter_inside, "villager opens the house door and walks in (open=%s inside=%s)" % [vl_enter_open, vl_enter_inside])
+			check(vl_enter_inside and not vl_d4.is_open, "villager closes the door behind itself")
+			vl_mira.start_trip("market_2")
+			var vl_leave_open := false
+			var vl_leave_out := false
+			for vl_f3 in 540:
+				await physics_frame
+				if vl_d4.is_open:
+					vl_leave_open = true
+				var vl_loc2 := vl_h4.to_local(vl_mira.global_position)
+				if absf(vl_loc2.z) > vl_h4.depth * 0.5 + 1.0:
+					vl_leave_out = true
+				if vl_leave_out and not vl_d4.is_open:
+					break
+			check(vl_leave_open and vl_leave_out, "villager opens the door from inside and walks out (open=%s out=%s)" % [vl_leave_open, vl_leave_out])
+			check(vl_leave_out and not vl_d4.is_open, "villager closes the door after leaving")
 
 	# walking on uneven ground outside the village
 	var spot := Vector2.ZERO

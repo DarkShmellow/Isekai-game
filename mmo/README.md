@@ -9,6 +9,9 @@ paths, barrels, carts and fences, with woodland and hills around it. See `docs/V
 Milestone 2.5 (Village_Prototype_001_Polished): bigger furnished houses with 5 layouts,
 interactive doors, fixed doorway beam, centred scarecrow, detailed blacksmith interior and
 momentum-based air control.
+Milestone 2.6 (Village_Life_001): 8 named villagers walk the village paths, open and close
+the house doors, talk to the player when you use E / USE, and warm lantern lights now
+light the houses and the forge.
 
 The old single-player game "Another World" lives in `../godot` and is not changed by this project.
 
@@ -26,8 +29,9 @@ godot --headless --path . --script res://tests/test_foundation.gd
 
 ## Controls
 
-- PC: WASD or arrows move, Shift run, Space jump, E or F opens / closes a door, mouse looks, mouse wheel zooms, Esc frees the mouse (click to capture again).
-- Phone: left stick moves (push it up to go forward, where the camera looks), drag anywhere else to turn the camera, RUN toggles walk / run, JUMP jumps, USE opens / closes a door.
+- PC: WASD or arrows move, Shift run, Space jump, E or F uses the nearest thing (open / close a door, talk to a villager), mouse looks, mouse wheel zooms, Esc frees the mouse (click to capture again).
+- Phone: left stick moves (push it up to go forward, where the camera looks), drag anywhere else to turn the camera, RUN toggles walk / run, JUMP jumps, USE opens / closes a door or talks to a villager in reach. The hint line shows what USE does right now.
+- Villagers: 8 named people walk between their home house and their work spot. They open a house door, walk in, close it behind them, and do the same when they leave. Talk to one (E / USE) to see one short line in a bubble above the head.
 - Air movement: the ground is responsive. In the air the control is low, so a jump keeps most of the momentum and changing direction takes much longer. Landing restores normal ground control.
 - Movement speed is fixed: RUN on = run speed, RUN off = walk speed. The stick gives a direction only, so a small tilt near the center still walks at full walk speed.
 - The run clip shows only near full run speed; when the speed drops a bit during a hard turn, the walk clip shows instead.
@@ -36,13 +40,14 @@ godot --headless --path . --script res://tests/test_foundation.gd
 
 - `main.tscn` — root scene: World, Player, PlayerInput, UI. Only `scripts/core/game.gd` connects all of them.
 - `scripts/world/` — `world.gd` (sky, sun, fog, water, spawn, village), `terrain.gd` (island heightmap mesh + collision, level village pad, dirt roads), `prop_scatter.gd` (trees and rocks outside the village clearing; tree collision is only the trunk, rock collision is a small convex hull from the rock shape), `village_layout.gd` (one shared plan: flat radius, clearing, roads).
-- `scripts/world/village/` + `scenes/village/` — reusable village scenes: house, door, well, blacksmith, market stall, farm plot, fence, barrel, cart, bench; `village_furniture.gd` builds the shared interior furniture; `village.gd` places everything from the plan and saves named location markers for future NPCs.
+- `scripts/world/village/` + `scenes/village/` — reusable village scenes: house, door, well, blacksmith, market stall, farm plot, fence, barrel, cart, bench; `village_furniture.gd` builds the shared interior furniture; `village.gd` places everything from the plan and saves named location markers (used by the villagers).
+- `scripts/npc/` — `village_life.gd` (roster of 8 villagers, day loop, builds the path graph), `villager.gd` (walks, opens/closes doors, talks), `villager_visual.gd` (anime look, name tag, talk bubble), `village_nav.gd` (path graph: 42 nodes, ray-tested links, AStar3D route).
 - `scripts/player/` — `player.gd` (movement simulation), `player_avatar.gd` (anime character visual + jump states), `camera_rig.gd` (third-person camera).
 - `scripts/core/player_input.gd` — keyboard, mouse and touch intent.
 - `scripts/ui/touch_controls.gd` — on-screen stick and buttons.
 - `scripts/character/` — `mazat_char.gd`, copied from Another World: anime character with real idle / walk / run clips (`anim/loco.res`, Quaternius Universal Animation Library, CC0). The jump poses (takeoff, airborne, landing) are made in code because the model has no jump clip.
 - `scripts/core/updater.gd` — in-game updater; `scripts/core/boot.gd` + `boot.tscn` — entry scene; `version.json` — latest version for the updater.
-- `tests/test_foundation.gd` — headless checks (176 checks: scene, world, movement, every joystick direction, camera-relative movement, fixed speeds, air control, jump poses, prop collisions, village layout, bigger furnished houses, doorway geometry, doors open/close and collision, house entry/exit for all 5 houses, wall blocking, object collisions, detailed blacksmith, scarecrow, uneven terrain walk, camera near walls, mesh/shape budget). Run with `--fixed-fps 60` for a quick run.
+- `tests/test_foundation.gd` — headless checks (199 checks: scene, world, movement, every joystick direction, camera-relative movement, fixed speeds, air control, jump poses, prop collisions, village layout, bigger furnished houses, doorway geometry, doors open/close and collision, house entry/exit for all 5 houses, wall blocking, object collisions, detailed blacksmith, scarecrow, uneven terrain walk, camera near walls, mesh/shape budget, village life: path graph, villagers, talk bubble and hint, villager door use, warm interior lights). Run with `--fixed-fps 60` for a quick run.
 - `tools/render_map.gd` — dev tool that draws a top-down map picture (works headless). Add a second argument (for example `42`) for a zoomed village picture.
 - `docs/world_map_preview.png` — whole island picture; `docs/village_map_preview.png` — village picture; `docs/VILLAGE.md` — village structure, expansion notes and limits.
 - `DEVLOG.md` — what is done, what is unfinished, what is next.
@@ -61,4 +66,6 @@ godot --headless --path . --script res://tests/test_foundation.gd
 
 - Not tested on a phone screen. This sandbox has no GPU or display, so the 3D look of the village, the jump poses and the joystick feel are not checked on screen here.
 - The APK installs and the update flow was tested on a Linux build, not on an Android device.
-- No multiplayer code yet, no saving, no combat, no NPCs. No navigation mesh yet.
+- Villagers use a hand-built path graph (ray-tested lines), not a navigation mesh. They do not collide with each other and the player walks through them.
+- All villagers share one look (only one boy character part set exists); they differ by size, name, role and lines.
+- No multiplayer code yet, no saving, no combat, no city, no crafting, no shop or money.

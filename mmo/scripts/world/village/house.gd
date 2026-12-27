@@ -22,6 +22,7 @@ const DOOR_SCENE := preload("res://scenes/village/door.tscn")
 @export var floor_color := Color(0.50, 0.37, 0.24)
 @export var with_chimney := true
 @export_enum("Cottage", "Farmhouse", "Tradesman", "Inn", "SmallHome") var interior_style := 0
+@export var interior_lights_enabled := true	# warm OmniLight3D next to the wall lanterns
 
 const WALL_T := 0.25
 const BASE_H := 0.6
@@ -33,6 +34,7 @@ const GLASS := Color(0.24, 0.33, 0.42)
 const FLOOR_TOP := 0.06
 
 var door: VillageDoor
+var interior_lights: Array[OmniLight3D] = []
 
 func _ready() -> void:
 	_build_walls()
@@ -40,6 +42,38 @@ func _ready() -> void:
 	_build_roof()
 	_build_inside()
 	_build_door()
+	_add_interior_lights()
+
+# One warm light next to each wall lantern of this layout (no shadows, short range,
+# cheap on phones). The meshes only glow; these lights light the room and furniture.
+func _add_interior_lights() -> void:
+	if not interior_lights_enabled:
+		return
+	var ix := width * 0.5 - WALL_T * 0.5
+	var spots: Array[Vector3] = []
+	match clampi(interior_style, 0, 4):
+		0:
+			spots = [Vector3(ix - 0.45, 1.85, 1.35)]
+		1:
+			spots = [Vector3(-ix + 0.45, 1.85, 1.35)]
+		2:
+			spots = [Vector3(ix - 0.45, 1.85, 2.0)]
+		3:
+			spots = [Vector3(ix - 0.45, 1.85, 1.4), Vector3(-ix + 0.45, 1.85, 1.4)]
+		_:
+			spots = [Vector3(-ix + 0.45, 1.85, 1.8)]
+	for i in spots.size():
+		var l := OmniLight3D.new()
+		l.name = "LanternLight_%d" % (i + 1)
+		l.light_color = Color(1.0, 0.76, 0.46)
+		l.light_energy = 0.85
+		l.omni_range = 4.2
+		l.omni_attenuation = 1.5
+		l.shadow_enabled = false
+		l.light_specular = 0.15
+		l.position = spots[i]
+		add_child(l)
+		interior_lights.append(l)
 
 # World point 1 m in front of the door: where a visitor stands.
 func door_outside() -> Vector3:

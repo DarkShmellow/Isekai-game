@@ -13,8 +13,10 @@ const INTERACT_RANGE := 2.2		# metres from the middle of a door
 
 var _spawn := Vector3.ZERO
 var _use_touch := false
-var _interactables: Array[Node] = []	# doors and later other usable things (group "interactable")
-var _target: Node = null			# usable thing in reach of the player
+var _hint_base := ""					# hint text without the current target
+var _interactables: Array[Node] = []	# doors and villagers (group "interactable")
+var _target: Node = null				# usable thing or person in reach of the player
+var village_life: VillageLife			# villagers, path planner and their daily loop
 
 func _ready() -> void:
 	_spawn = world.get_spawn_position()
@@ -28,12 +30,21 @@ func _ready() -> void:
 		or "--touch" in OS.get_cmdline_user_args()
 	if _use_touch:
 		player_input.bind_touch(touch_controls)
-		hint.text = "Left stick: move    RUN: run    JUMP: jump    USE: door    Drag: look"
+		_hint_base = "Left stick: move    RUN: run    JUMP: jump    USE: use    Drag: look"
 	else:
 		touch_controls.visible = false
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		hint.text = "WASD: move    Shift: run    Space: jump    E: door    Mouse: look    Esc: free mouse"
-	print("ISEKAI_READY spawn=", _spawn, " touch=", _use_touch)
+		_hint_base = "WASD: move    Shift: run    Space: jump    E: use    Mouse: look    Esc: free mouse"
+	hint.text = _hint_base
+	# Villagers: build the path planner and place the people before we collect
+	# the usable things, so their group is complete.
+	village_life = VillageLife.new()
+	village_life.name = "VillageLife"
+	add_child(village_life)
+	village_life.npcs_ready.connect(_refresh_interactables)
+	village_life.setup(world, player)
+	_interactables = get_tree().get_nodes_in_group("interactable")
+	print("ISEKAI_READY spawn=", _spawn, " touch=", _use_touch, " npcs=", village_life.npcs.size())
 
 func _physics_process(_delta: float) -> void:
 	# Safety net: a player who falls out of the world goes back to the spawn point.
@@ -60,9 +71,19 @@ func _update_target() -> void:
 			best_d = d
 			best = n
 	_target = best
+	# Hint line: show what E / USE does right now (open door, close door, talk to ...).
+	var want := _hint_base
+	if _target != null and _target.has_method("interact_hint"):
+		want += "   |   " + str(_target.interact_hint())
+	if hint.text != want:
+		hint.text = want
 
 func get_interact_target() -> Node:
 	return _target
+
+# Collect the usable things again (doors at start, plus villagers when they are ready).
+func _refresh_interactables() -> void:
+	_interactables = get_tree().get_nodes_in_group("interactable")
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _use_touch:

@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Isekai MMO"
-config/description="Isekai MMO - prototype (island, player, camera, touch controls, Village Prototype 001 Polished)"
+config/description="Isekai MMO - prototype (island, player, camera, touch controls, Village Prototype 001 Polished, Village Life: villagers and interior lights)"
 run/main_scene="res://boot.tscn"
 config/version="1.0"
 config/features=PackedStringArray("4.8", "Mobile")

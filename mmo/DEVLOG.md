@@ -210,5 +210,84 @@ small empty houses, no doors, plain blacksmith interior, and air movement.
 - No real phone performance measurement. Mesh count went from 1118 to 1695 (budget 1700),
   collision shapes from 408 to 461 (budget 900). No real FPS measurement.
 - Interior lights are emissive meshes (lantern, hearth, candle), not real lights.
+  (Fixed in Milestone 2.6: houses and blacksmith now have warm OmniLight3D lights.)
 - NPC door use is prepared (API, groups, markers) but no NPC AI exists yet.
-- No city, no NPCs, no crafting, no saving, no multiplayer yet (not part of this milestone).
+  (Built in Milestone 2.6: village life.)
+
+## Milestone 2.6 — Village_Life_001 (27 Dec 2026) — DONE (headless checks pass)
+
+Goal: make the village feel alive: walking villagers who use the house doors, talk to the
+player, and warm lights inside the houses and at the forge. Still no city, no crafting,
+no combat, no saving, no multiplayer.
+
+### Created / changed
+
+- `scripts/npc/village_nav.gd` (new): walking graph (`VillageNav`, RefCounted). 42 nodes:
+  22 named village markers plus helper nodes (two rings around the plaza, road points).
+  Two nodes are linked when three physics rays between them (0.45, 1.0 and 1.65 m high)
+  hit nothing. House doors are left out of the ray test (vetoed RIDs), because a villager
+  opens the door before walking through it. `route(from, to)` returns the world points to
+  walk along (AStar3D); `named_point`, `nearest_named`, `node_count`, `edge_count`.
+- `scripts/npc/villager.gd` (new): one villager (`Villager`, CharacterBody3D). Walks the
+  route points at 1.55 m/s, opens the door of the house it enters or leaves, waits for the
+  leaf, walks through, closes the door again when 2.0 m clear of the doorway (new
+  `VillageDoor.doorway_global()` gives a doorway point that does not move with the leaf).
+  Talks to the player with short lines (bubble above the head, 4 s), faces the player when
+  near, re-plans when stuck. Same interaction API as the door (`interact`, `can_interact`,
+  `center_global`, `interact_hint`), group `interactable` + `npcs`. Collision layer 0,
+  mask 1: the player and rays never hit a villager, but a villager still hits walls, doors
+  and props.
+- `scripts/npc/villager_visual.gd` (new): anime look (`MazatCharacter`, same part as the
+  player; one look exists, so villagers differ by body scale, name and lines), a name tag
+  (`Label3D`) and a speech bubble (`Label3D`, hidden until a line is said).
+- `scripts/npc/village_life.gd` (new): roster of 8 villagers with name, role, home house,
+  work marker, stay times and 3 lines each: Mira (innkeeper, inn -> market 2), Toma
+  (baker, house 1 -> market 1), Sena (herb seller, house 2 -> market 3), Bran (blacksmith,
+  house 3 -> smithy), Lina (farmer, house 5 -> farm), Pell (elder, house 2 -> house 2
+  door), Nia (water carrier, house 1 -> well), Kito (traveler, house 3 -> south road).
+  Day loop: work spot (stay) -> walk home -> stay -> walk to work -> repeat. Builds the
+  path graph two physics frames after setup (the physics space must be ready for the
+  rays), then emits `npcs_ready`. Helpers `villager_named`, `walking_count`, `set_paused`,
+  `reset_day`.
+- `scripts/core/game.gd`: adds the `VillageLife` node, refreshes the interactable list
+  when villagers are ready, and shows the current action in the hint line
+  (`... | open door`, `... | close door`, `... | talk to Mira`).
+- `scripts/world/village/door.gd`: new `interact_hint()` and `doorway_global()`.
+- `scripts/world/village/house.gd`: `_add_interior_lights()`: one warm `OmniLight3D` next
+  to the wall lantern (two in the inn), no shadows, range 4.2 m, energy 0.85;
+  `interior_lights` array, `interior_lights_enabled` export.
+- `scripts/world/village/blacksmith.gd`: `_add_forge_light()`: one warm `OmniLight3D`
+  in front of the forge (range 5.0 m, energy 1.0, no shadows), `forge_light`.
+- `project.godot`: description updated.
+- `tests/test_foundation.gd`: 176 -> 199 checks. New section I: path graph node/edge counts,
+  18 marker pairs all reachable, path steps clear of walls, villagers placed/named/anime
+  look/on ground/own layer, house lights + forge light settings, a villager in reach
+  becomes the use target, hint text, E/USE makes the villager talk with a bubble that
+  hides again, villagers walk by themselves and stay on the ground, a villager opens the
+  inn door, walks in, closes it, opens it from inside, walks out and closes it. The
+  static village checks now park the villagers first (and close doors) so nobody opens a
+  test door; section I calls `reset_day()`.
+
+### Checks run
+
+- `--import`: exit 0.
+- `tests/test_foundation.gd --fixed-fps 60`: 199 passed, 0 failed, exit 0 (about 9 s).
+  Report: houses=5 stalls=3 fences=23 barrels=5 carts=2 meshes=1695 shapes=461 (world
+  only; villagers are outside the world node and add no collision shapes).
+  Path graph: 42 nodes, 359 edges. One probe run (deleted): all 5 residents walk into
+  their own house, the door closes, they walk out and the door closes again.
+- Smoke run `--headless --fixed-fps 60 --quit-after 240`: exit 0, `ISEKAI_READY`, no errors.
+- Patch v5 built with `tools/make_mmo_patch.sh 5`; `version.json` set to version 5.
+
+### Not verified / known issues
+
+- No GPU/display/phone here: the look of the villagers (anime model, name tags, talk
+  bubbles), walking animation, door timing and the new interior lights have NOT been seen
+  on a screen. Nobody has tried talking to a villager on a phone yet.
+- No real phone FPS measurement. New cost: 8 villagers, 6 house lights + 1 forge light
+  (no shadows), two Label3D per villager. Mesh/shape counts of the world are unchanged.
+- Villagers use a hand-built path graph (ray-tested straight lines), not a NavMesh. They
+  have no collision with each other and no avoidance; the player walks through them.
+- All villagers share one look (only one boy character part set exists in `Assets/mazat`),
+  so they differ by size, name, role and lines only.
+- No city, no crafting, no shop or money, no saving, no combat, no multiplayer yet.

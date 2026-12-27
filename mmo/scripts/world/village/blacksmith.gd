@@ -21,12 +21,32 @@ const ROOF_OVERHANG := 0.5
 const ROOF_T := 0.16
 const EAVE_DROP := 0.1
 
+var forge_light: OmniLight3D
+
 func _ready() -> void:
 	_build_shell()
 	_build_roof()
 	_build_forge()
 	_build_working_area()
 	_build_details()
+	_add_forge_light()
+
+# Warm light on the coals: lights the forge front and the middle lane (no shadows).
+func _add_forge_light() -> void:
+	var hw := width * 0.5
+	var hd := depth * 0.5
+	var fx := -hw + 1.35
+	var fz := -hd + 1.15
+	forge_light = OmniLight3D.new()
+	forge_light.name = "ForgeLight"
+	forge_light.light_color = Color(1.0, 0.60, 0.28)
+	forge_light.light_energy = 1.0
+	forge_light.omni_range = 5.0
+	forge_light.omni_attenuation = 1.5
+	forge_light.shadow_enabled = false
+	forge_light.light_specular = 0.15
+	forge_light.position = Vector3(fx, 1.5, fz + 0.75)
+	add_child(forge_light)
 
 func _build_shell() -> void:
 	var hw := width * 0.5

@@ -66,8 +66,44 @@ mmo/
   or the on-screen **USE** button on a phone. `Game._update_target()` finds the nearest
   node in the group `interactable` (doors, and later chests, NPCs, signs). The USE button
   is bright when a door is near.
-- **Future NPC use (not built yet):** any node can call `door.interact(who)`, or
-  `open_door()` / `close_door()` directly. No NPC AI code exists yet.
+- **NPC use (Village_Life_001):** villagers call `door.open_door()` / `close_door()`
+  themselves when they walk into or out of a house. `door.doorway_global()` gives the
+  middle of the doorway opening; it does not move when the leaf turns (used to decide
+  when a villager is clear of the doorway). `door.interact_hint()` says `open door` or
+  `close door` for the hint line.
+
+## Villagers (Village_Life_001)
+
+- `scripts/npc/village_life.gd` adds 8 villagers to the village from one roster:
+  Mira (innkeeper, house 4 -> market 2), Toma (baker, house 1 -> market 1), Sena (herb
+  seller, house 2 -> market 3), Bran (blacksmith, house 3 -> smithy), Lina (farmer,
+  house 5 -> farm), Pell (elder, house 2 -> house 2 door), Nia (water carrier, house 1 ->
+  well), Kito (traveler, house 3 -> south road).
+- Day loop: stay at the work spot (20-36 s), walk home, open the door, walk in, close the
+  door (when 2.0 m clear of the doorway), stay home (12-20 s), open the door from inside,
+  walk out, close it, walk back to work. Walk speed 1.55 m/s. Timers are staggered so
+  people are not all in the same place at the same time.
+- Talk: a villager in reach (2.2 m, same as a door) becomes the USE target. E / F / USE
+  makes it stop, face the player and say one of 3 short lines in a bubble above the head
+  for 4 s. The hint line shows `talk to <name>`. Villagers are in the groups
+  `interactable` and `npcs`.
+- Look: `scripts/npc/villager_visual.gd` uses `MazatCharacter` (the same anime character
+  as the player), a `Label3D` name tag and a `Label3D` bubble. Only one boy character part
+  set exists, so villagers differ by body scale (0.94-1.05), name, role and lines.
+- Collision: villagers are on collision layer 0 with mask 1. The player, rays and the
+  path graph never hit them (no pushing or blocking), but villagers still hit walls,
+  doors, fences and props, and they use the player capsule idea (radius 0.3, height 1.7).
+- Paths: `scripts/npc/village_nav.gd` builds a graph of 42 nodes: the 22 named markers
+  plus two rings of 8 points around the plaza, `plaza_mid`, `road_north_mid`,
+  `road_south_mid` and `road_farm`. Two nodes are linked when three rays between them
+  (0.45, 1.0, 1.65 m high, mask 1) hit nothing. Door bodies and the player are left out of
+  the rays, so a link can go through a doorway; the villager opens the door itself before
+  it walks through. Routes use AStar3D. `VillageLife.setup()` builds the graph two physics
+  frames after the game starts (the physics space must be ready for the rays).
+- The graph is made at run time from the real village geometry: if a house moves or a new
+  path is added, the graph follows without editing any node list by hand.
+- Interior lights: each house has one warm `OmniLight3D` next to its wall lantern (two in
+  the inn), the blacksmith has one at the forge. No shadows, range 4.2-5.0 m.
 
 ## Air movement
 
@@ -106,10 +142,10 @@ rates on the next physics step. Speed limits are unchanged (fixed walk 2.2 m/s, 
 - **Move the whole village**: nothing else needs to change. The village is placed on the
   terrain spawn point and all lists are local to it.
 
-## Places for future NPCs
+## Named markers
 
-`Village.markers` holds named world positions. Nothing uses them yet (no NPC code in this
-milestone), but the next milestone can look them up by name:
+`Village.markers` holds named world positions. The villagers look them up by name
+(`VillageNav`), and later systems can use the same names:
 
 | Marker | Meaning |
 |---|---|
@@ -150,9 +186,22 @@ emissive lantern / ember meshes only: no extra real lights, to stay cheap on pho
 
 ## Checks run (headless, no phone here)
 
-`tests/test_foundation.gd`: **176 passed, 0 failed**, exit 0 (`--fixed-fps 60`, about 4 s).
+`tests/test_foundation.gd`: **199 passed, 0 failed**, exit 0 (`--fixed-fps 60`, about 9 s).
 Village checks from the first milestone (1–12 above) still pass, with these changes and
-new checks:
+new checks (Village_Life_001 adds 23):
+
+- path graph: 42 nodes, 359 edges, 18 marker pairs all reachable (doors, houses, smithy,
+  farm, stalls, roads), every straight step of 4 real routes clear of walls and props;
+- 8 villagers placed, named, anime look with name tag, on the ground, on their own layer;
+- 6 house lantern lights + 1 forge light: no shadows, range <= 5.5 m, energy 0.5-1.5;
+- a villager in reach becomes the use target, the hint says `talk to Mira`, E/USE makes
+  her talk with a bubble that hides after a few seconds;
+- villagers walk by themselves and stay on the ground;
+- a villager opens the inn door, walks in, closes it, opens it from inside, walks out and
+  closes it. (A separate probe run, deleted, did the same for all 5 houses.)
+
+Village_Life_001 also parks the villagers (and closes all doors) while the static village
+checks run, then calls `VillageLife.reset_day()` for its own checks.
 
 - scarecrow is in the middle of the farm, between the crop rows, and has no collision;
 - all houses are bigger, each has its own furniture layout, min 132 meshes per house;
@@ -195,10 +244,12 @@ no script errors.
   top-down CPU map picture was checked. Please look at it on a phone or PC.
 - **Not measured on a real phone.** The mesh/shape count is a rough budget proxy only.
   No real FPS, memory or heat measurement yet.
-- Doors are used by the player only; NPC door use is prepared (API + groups) but no NPC
-  AI exists yet.
-- Interior lights are glowing meshes (emissive), not real lights. Windows are solid.
-- No NPCs, no signs, no names, no crafting at the blacksmith.
+- Doors are used by the player and by villagers (Village_Life_001).
+- Interior lights: warm OmniLight3D lights next to lanterns / forge, plus the emissive
+  meshes. Windows are still solid.
+- Villagers: 8 people with one shared look (size varies), a hand-built path graph (no
+  NavMesh, no avoidance, no collision between villagers), short lines only (no dialog
+  menu, no quests, no shop). No signs, no crafting at the blacksmith.
 - The village ground is flat inside the circle by design. Small terrain relief inside the
   village could be added later with a path/collider-safe design.
 - Roads are colour-only (no gravel mesh or footprint decals); at 2 m terrain cells the road

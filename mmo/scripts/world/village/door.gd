@@ -33,8 +33,20 @@ func _ready() -> void:
 func center_global() -> Vector3:
 	return to_global(Vector3(leaf_width * 0.5, 1.0, 0.0))
 
+# World point in the middle of the doorway opening. It never moves when the leaf turns,
+# so NPCs can measure "am I clear of the doorway yet" with it.
+func doorway_global() -> Vector3:
+	var parent := get_parent() as Node3D
+	if parent == null:
+		return global_position + Vector3(0.0, 1.0, 0.0)
+	return parent.to_global(position + Vector3(leaf_width * 0.5, 1.0, 0.0))
+
 func can_interact(_who: Node = null) -> bool:
 	return true
+
+# Short text for the on-screen hint when the player is in reach.
+func interact_hint() -> String:
+	return "close door" if is_open else "open door"
 
 # Open or close on request. Returns the new open state.
 func interact(_who: Node = null) -> bool:
