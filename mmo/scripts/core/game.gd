@@ -33,11 +33,11 @@ func _ready() -> void:
 		or "--touch" in OS.get_cmdline_user_args()
 	if _use_touch:
 		player_input.bind_touch(touch_controls)
-		_hint_base = "Left stick: move    RUN: run    JUMP: jump    USE: use    3P/1P: camera    LOCK: shift lock    Drag: look"
+		_hint_base = "Left stick: move    RUN: run    JUMP: jump    USE: use    FAST: hold to travel fast    3P/1P: camera    LOCK: shift lock    Drag: look"
 	else:
 		touch_controls.visible = false
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		_hint_base = "WASD: move    Shift: run    Space: jump    E: use    Mouse: look    Esc: free mouse    V: camera    C: shift lock"
+		_hint_base = "WASD: move    Shift: run    Space: jump    E: use    X (hold): fast travel    Mouse: look    Esc: free mouse    V: camera    C: shift lock"
 	hint.text = _hint_base
 	# Graphics settings: button in the top-left corner, panel applies and saves the settings.
 	# While the panel is open, the touch controls ignore input so nothing happens behind it.

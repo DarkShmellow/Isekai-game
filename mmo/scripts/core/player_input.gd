@@ -95,6 +95,13 @@ func run_wanted() -> bool:
 		return true
 	return Input.is_action_pressed("run")
 
+# Temporary testing helper: true while the mobile FAST button is held (or the X key on PC).
+# Nothing else reads this, so it is easy to remove later.
+func fast_wanted() -> bool:
+	if touch != null and touch.visible and touch.fast_held:
+		return true
+	return Input.is_key_pressed(KEY_X)
+
 func consume_jump() -> bool:
 	var j := _jump_latch
 	_jump_latch = false

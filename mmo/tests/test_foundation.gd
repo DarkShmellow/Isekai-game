@@ -125,6 +125,29 @@ func stick_release(tc: TouchControls, index: int, offset: Vector2) -> void:
 	t.pressed = false
 	root.push_input(t, true)
 
+# All terrain chunk collision RIDs (terrain is chunked, so rays leave every chunk out).
+func terrain_excl(extra: Array = []) -> Array:
+	var out: Array = []
+	if world != null and world.terrain != null:
+		for ch in world.terrain.chunks:
+			out.append((ch as CollisionObject3D).get_rid())
+	for r in extra:
+		out.append(r)
+	return out
+
+# Every independent tree and rock object in the world, as one flat list for checks.
+func all_props() -> Array:
+	var out: Array = []
+	if world == null:
+		return out
+	if world.vegetation != null:
+		for t in world.vegetation.trees:
+			out.append(t)
+	if world.env_objects != null:
+		for r in world.env_objects.rocks:
+			out.append(r)
+	return out
+
 func run() -> void:
 	var packed: PackedScene = load("res://main.tscn")
 	check(packed != null, "main.tscn loads")
@@ -150,16 +173,17 @@ func run() -> void:
 	check(mazat != null and mazat._clip_ok and mazat._clip_names.size() >= 19, "avatar finds the idle/walk/run clips")
 
 	# ---------- A. world / scene ----------
-	check(world.terrain != null and world.terrain.get_node_or_null("Mesh") != null, "terrain mesh exists")
-	check(world.terrain.get_node_or_null("Shape") != null, "terrain collision shape exists")
+	check(world.terrain != null and world.terrain.chunks.size() == 100 and world.terrain.chunks[0].get_node_or_null("Mesh") != null, "terrain is built as 100 chunks, each with its own mesh")
+	check(world.terrain.chunks[0].get_node_or_null("Shape") != null, "terrain chunks have collision shapes")
 	check(world.water != null and world.water.position.y == World.WATER_LEVEL, "water plane at sea level")
 	check(world.sun != null and world.sun.shadow_enabled, "sun light with shadows")
 	var env: Environment = world.world_environment.environment if world.world_environment != null else null
 	check(env != null and env.background_mode == Environment.BG_SKY and env.sky != null and env.sky.sky_material != null, "environment with sky")
 	var cam := root.get_camera_3d()
 	check(cam != null and cam.current, "a current 3D camera exists")
-	var cam_ok := world.terrain.height_at(120.0, 120.0) < world.terrain.sea_level \
-		and world.terrain.height_at(-120.0, -100.0) < world.terrain.sea_level
+	var cam_ok := world.terrain.height_at(790.0, 0.0) < world.terrain.sea_level \
+		and world.terrain.height_at(-785.0, 200.0) < world.terrain.sea_level \
+		and world.terrain.height_at(0.0, 788.0) < world.terrain.sea_level
 	check(cam_ok, "island edges are under water")
 
 	# terrain shape: dry land and water both exist, heights are sane
@@ -167,10 +191,10 @@ func run() -> void:
 	var wet := 0
 	var hmin := 1e9
 	var hmax := -1e9
-	for iz in 33:
-		for ix in 33:
-			var x := -128.0 + ix * 8.0
-			var z := -128.0 + iz * 8.0
+	for iz in 39:
+		for ix in 39:
+			var x := -760.0 + ix * 40.0
+			var z := -760.0 + iz * 40.0
 			var h := world.terrain.height_at(x, z)
 			hmin = minf(hmin, h)
 			hmax = maxf(hmax, h)
@@ -178,30 +202,26 @@ func run() -> void:
 				dry += 1
 			else:
 				wet += 1
-	check(dry > 100 and wet > 100, "map has land and sea (dry=%d wet=%d)" % [dry, wet])
-	check(hmin > -20.0 and hmax < 45.0, "height range sane (min %.1f max %.1f)" % [hmin, hmax])
+	check(dry > 300 and wet > 300, "map has land and sea (dry=%d wet=%d)" % [dry, wet])
+	check(hmin > -20.0 and hmax < 90.0, "height range sane (min %.1f max %.1f)" % [hmin, hmax])
 
-	# props exist, sit on the ground, and stay off the spawn pad
-	var trees := 0
-	var rocks := 0
+	# trees and rocks exist as independent objects, sit on the ground, and stay off the spawn pad
+	var trees := world.vegetation.trees.size()
+	var rocks := world.env_objects.rocks.size()
 	var props_ok := true
 	var pad_clear := true
-	for child in world.props.get_children():
+	for child in all_props():
 		var p := child as Node3D
 		if p == null:
 			continue
-		if p.name.begins_with("Tree"):
-			trees += 1
-		elif p.name.begins_with("Rock"):
-			rocks += 1
 		var gh := world.ground_height(p.position.x, p.position.z)
 		if absf(p.position.y - gh) > 0.05:
 			props_ok = false
 		if p.position.distance_to(world.get_spawn_position()) < 15.5:
 			pad_clear = false
-	check(trees >= 50 and rocks >= 30, "trees and rocks placed (trees=%d rocks=%d)" % [trees, rocks])
-	check(props_ok, "every prop sits on the terrain height")
-	check(pad_clear, "no prop inside the spawn clearing")
+	check(trees >= 600 and rocks >= 200, "trees and rocks placed as independent objects (trees=%d rocks=%d)" % [trees, rocks])
+	check(props_ok, "every tree and rock sits on the terrain height")
+	check(pad_clear, "no tree or rock inside the spawn clearing")
 
 	# collision matches the visible terrain: ray from above hits at the ground height
 	await frames(5)
@@ -618,17 +638,14 @@ func run() -> void:
 
 	# ---------- F. prop collision shapes match the visible model ----------
 	var pspace := root.find_world_3d().direct_space_state
-	var terrain_rid := world.terrain.get_rid()
 	var tree_body: StaticBody3D = null
 	var rock_body: StaticBody3D = null
-	for child in world.props.get_children():
-		var sb := child as StaticBody3D
-		if sb == null:
-			continue
-		if tree_body == null and sb.name.begins_with("Tree"):
-			tree_body = sb
-		if rock_body == null and sb.name.begins_with("Rock"):
-			rock_body = sb
+	for child in world.vegetation.trees:
+		if tree_body == null:
+			tree_body = child as StaticBody3D
+	for child in world.env_objects.rocks:
+		if rock_body == null:
+			rock_body = child as StaticBody3D
 	check(tree_body != null and rock_body != null, "a tree and a rock exist for the collision checks")
 	if tree_body != null and rock_body != null:
 		# --- tree: slim trunk cylinder only, leaves are not solid ---
@@ -651,7 +668,7 @@ func run() -> void:
 			var taxis := tree_body.global_transform.basis.x.normalized()
 			var tdir := Vector3.UP * 0.8
 			var q1 := PhysicsRayQueryParameters3D.create(tp + taxis * 2.0 + tdir, tp + tdir)
-			q1.exclude = [terrain_rid]
+			q1.exclude = terrain_excl()
 			var hit1 := pspace.intersect_ray(q1)
 			var hit_r := -1.0
 			if not hit1.is_empty() and hit1.get("collider") == tree_body:
@@ -661,7 +678,7 @@ func run() -> void:
 			var s_tree := tree_shape.radius / 0.26
 			var leaf_side := taxis * 0.9 * s_tree
 			var q2 := PhysicsRayQueryParameters3D.create(tp + leaf_side + Vector3.UP * 6.2 * s_tree, tp + leaf_side + Vector3.UP * 2.5 * s_tree)
-			q2.exclude = [terrain_rid]
+			q2.exclude = terrain_excl()
 			var hit2 := pspace.intersect_ray(q2)
 			check(hit2.is_empty(), "tree leaves have no collision (ray through the canopy hits nothing)")
 			# walk straight at the trunk: the player stops at the trunk, on the ground
@@ -694,7 +711,7 @@ func run() -> void:
 			var rbox: AABB = rmi.transform * rmi.get_aabb()
 			var top_want := rp.y + rbox.end.y
 			var qr := PhysicsRayQueryParameters3D.create(Vector3(rp.x, rp.y + 8.0, rp.z), Vector3(rp.x, rp.y - 1.0, rp.z))
-			qr.exclude = [terrain_rid]
+			qr.exclude = terrain_excl()
 			var hitr := pspace.intersect_ray(qr)
 			var top_got := -999.0
 			if not hitr.is_empty() and hitr.get("collider") == rock_body:
@@ -704,7 +721,7 @@ func run() -> void:
 			var rdir := rock_body.global_transform.basis.x.normalized()
 			var eq_y := rp.y + 0.18 * rs
 			var qs := PhysicsRayQueryParameters3D.create(Vector3(rp.x, eq_y, rp.z) + rdir * 4.0, Vector3(rp.x, eq_y, rp.z))
-			qs.exclude = [terrain_rid]
+			qs.exclude = terrain_excl()
 			var hits := pspace.intersect_ray(qs)
 			var side_got := -1.0
 			if not hits.is_empty() and hits.get("collider") == rock_body:
@@ -771,8 +788,8 @@ func run() -> void:
 	var hill_slope := 0.0
 	for ix in 40:
 		for iz in 40:
-			var hx := -64.0 + ix * 3.2
-			var hz := -64.0 + iz * 3.2
+			var hx := village.position.x - 64.0 + ix * 3.2
+			var hz := village.position.z - 64.0 + iz * 3.2
 			if Vector2(hx, hz).distance_to(Vector2(village.position.x, village.position.z)) < 52.0:
 				continue
 			if world.ground_height(hx, hz) < world.terrain.sea_level + 1.5:
@@ -791,7 +808,7 @@ func run() -> void:
 	check(dirt_hits >= 3 and grass_hits >= 3, "dirt roads and grass areas are both present (dirt=%d grass=%d)" % [dirt_hits, grass_hits])
 	# no trees or rocks inside the village clearing
 	var clear_ok := true
-	for child in world.props.get_children():
+	for child in all_props():
 		var pp := child as Node3D
 		if pp != null and Vector2(pp.position.x - village.position.x, pp.position.z - village.position.z).length() < VillageLayout.CLEAR_RADIUS - 1.0:
 			clear_ok = false
@@ -822,7 +839,7 @@ func run() -> void:
 		min_row = minf(min_row, absf(sc_local.z - rz))
 	check(absf(min_row - row_step * 0.5) < 0.12, "scarecrow sits between the crop rows (%.2f m from the nearest row centre, row step %.2f)" % [min_row, row_step])
 	var qsc := PhysicsRayQueryParameters3D.create(farm.to_global(sc_local + Vector3(2.0, 1.2, 0.0)), farm.to_global(sc_local + Vector3(-2.0, 1.2, 0.0)))
-	qsc.exclude = [terrain_rid, player.get_rid()]
+	qsc.exclude = terrain_excl([player.get_rid()])
 	var hsc := pspace.intersect_ray(qsc)
 	check(hsc.is_empty(), "scarecrow does not block paths (no collision)")
 
@@ -892,7 +909,7 @@ func run() -> void:
 	var door1: VillageDoor = house.door
 	check(not door1.is_open, "house door starts closed")
 	var qd_closed := PhysicsRayQueryParameters3D.create(house.to_global(Vector3(0.0, 1.1, hd * 0.5 + 1.5)), house.to_global(Vector3(0.0, 1.1, hd * 0.5 - 0.6)))
-	qd_closed.exclude = [terrain_rid, player.get_rid()]
+	qd_closed.exclude = terrain_excl([player.get_rid()])
 	var hd_closed := pspace.intersect_ray(qd_closed)
 	check(not hd_closed.is_empty() and hd_closed.get("collider") == door1, "closed door leaf blocks the doorway (collision)")
 	# a closed door stops the player from walking in
@@ -914,13 +931,13 @@ func run() -> void:
 	check(door1.is_open, "pressing E/interact at the door opens it (target %s)" % str(game.get_interact_target().name if game.get_interact_target() != null else "none"))
 	check(absf(wrapf(door1.rotation.y, -PI, PI) - deg_to_rad(door1.open_angle_deg)) < 0.12, "door leaf turns on its hinge to the open angle (%.1f deg, want %.1f)" % [rad_to_deg(door1.rotation.y), door1.open_angle_deg])
 	var qd_open := PhysicsRayQueryParameters3D.create(house.to_global(Vector3(0.0, 1.1, hd * 0.5 + 1.5)), house.to_global(Vector3(0.0, 1.1, hd * 0.5 - 0.6)))
-	qd_open.exclude = [terrain_rid, player.get_rid()]
+	qd_open.exclude = terrain_excl([player.get_rid()])
 	var hd_open := pspace.intersect_ray(qd_open)
 	check(hd_open.is_empty(), "open door leaves the doorway clear (ray passes through)")
 	var leaf_mid := door1.to_global(Vector3(door1.leaf_width * 0.5, 1.1, 0.0))
 	var leaf_n := door1.global_transform.basis.x.normalized()
 	var qleaf := PhysicsRayQueryParameters3D.create(leaf_mid + leaf_n * 0.8, leaf_mid - leaf_n * 0.1)
-	qleaf.exclude = [terrain_rid, player.get_rid()]
+	qleaf.exclude = terrain_excl([player.get_rid()])
 	var hleaf := pspace.intersect_ray(qleaf)
 	check(not hleaf.is_empty() and hleaf.get("collider") == door1, "opened door leaf still has collision at its turned position")
 	# walk in through the open doorway
@@ -951,7 +968,7 @@ func run() -> void:
 	check(not door1.is_open, "pressing interact again closes the door")
 	check(absf(door1.rotation.y) < 0.05, "closed door leaf returns to the doorway (%.1f deg)" % rad_to_deg(door1.rotation.y))
 	var qd_shut := PhysicsRayQueryParameters3D.create(house.to_global(Vector3(0.0, 1.1, hd * 0.5 + 1.5)), house.to_global(Vector3(0.0, 1.1, hd * 0.5 - 0.6)))
-	qd_shut.exclude = [terrain_rid, player.get_rid()]
+	qd_shut.exclude = terrain_excl([player.get_rid()])
 	var hd_shut := pspace.intersect_ray(qd_shut)
 	check(not hd_shut.is_empty() and hd_shut.get("collider") == door1, "closed door blocks the doorway again")
 	# any caller (an NPC later) can use the same door API: interact(who), open/close, can_interact
@@ -1023,11 +1040,11 @@ func run() -> void:
 	# well: ring top and ring side
 	var wpos := village.well.global_position
 	var qw1 := PhysicsRayQueryParameters3D.create(Vector3(wpos.x, wpos.y + 5.0, wpos.z + 0.95), Vector3(wpos.x, wpos.y - 1.0, wpos.z + 0.95))
-	qw1.exclude = [terrain_rid]
+	qw1.exclude = terrain_excl()
 	var hw1 := pspace.intersect_ray(qw1)
 	check(not hw1.is_empty() and hw1.get("collider") == village.well and absf((hw1["position"] as Vector3).y - (wpos.y + 0.95)) < 0.07, "well ring collision top matches the stone ring (%.2f vs %.2f)" % [(hw1["position"] as Vector3).y - wpos.y if not hw1.is_empty() else -9.0, 0.95])
 	var qw2 := PhysicsRayQueryParameters3D.create(Vector3(wpos.x + 3.0, wpos.y + 0.4, wpos.z + 0.7), Vector3(wpos.x - 1.0, wpos.y + 0.4, wpos.z + 0.7))
-	qw2.exclude = [terrain_rid]
+	qw2.exclude = terrain_excl()
 	var hw2 := pspace.intersect_ray(qw2)
 	var well_side := -1.0
 	if not hw2.is_empty() and hw2.get("collider") == village.well:
@@ -1039,7 +1056,7 @@ func run() -> void:
 	var fence: VillageFence = village.fences[0]
 	var fpos := fence.global_position
 	var qf := PhysicsRayQueryParameters3D.create(Vector3(fpos.x, fpos.y + 5.0, fpos.z), Vector3(fpos.x, fpos.y - 1.0, fpos.z))
-	qf.exclude = [terrain_rid]
+	qf.exclude = terrain_excl()
 	var hf := pspace.intersect_ray(qf)
 	check(not hf.is_empty() and hf.get("collider") == fence and absf((hf["position"] as Vector3).y - (fpos.y + 0.855)) < 0.06, "fence collision matches the visible rail (top %.2f)" % ((hf["position"] as Vector3).y - fpos.y if not hf.is_empty() else -9.0))
 
@@ -1047,11 +1064,11 @@ func run() -> void:
 	var barrel: VillageBarrel = village.barrels[0]
 	var bpos := barrel.global_position
 	var qb1 := PhysicsRayQueryParameters3D.create(Vector3(bpos.x, bpos.y + 5.0, bpos.z), Vector3(bpos.x, bpos.y - 1.0, bpos.z))
-	qb1.exclude = [terrain_rid]
+	qb1.exclude = terrain_excl()
 	var hb1 := pspace.intersect_ray(qb1)
 	check(not hb1.is_empty() and hb1.get("collider") == barrel and absf((hb1["position"] as Vector3).y - (bpos.y + 0.85)) < 0.06, "barrel collision top matches the barrel (%.2f vs 0.85)" % ((hb1["position"] as Vector3).y - bpos.y if not hb1.is_empty() else -9.0))
 	var qb2 := PhysicsRayQueryParameters3D.create(Vector3(bpos.x + 2.0, bpos.y + 0.4, bpos.z), Vector3(bpos.x, bpos.y + 0.4, bpos.z))
-	qb2.exclude = [terrain_rid]
+	qb2.exclude = terrain_excl()
 	var hb2 := pspace.intersect_ray(qb2)
 	var barrel_side := -1.0
 	if not hb2.is_empty() and hb2.get("collider") == barrel:
@@ -1062,11 +1079,11 @@ func run() -> void:
 	var cart: VillageCart = village.carts[0]
 	var cpos := cart.global_position
 	var qc1 := PhysicsRayQueryParameters3D.create(cart.to_global(Vector3(0.0, 5.0, 0.0)), cart.to_global(Vector3(0.0, -1.0, 0.0)))
-	qc1.exclude = [terrain_rid]
+	qc1.exclude = terrain_excl()
 	var hc1 := pspace.intersect_ray(qc1)
 	check(not hc1.is_empty() and hc1.get("collider") == cart and absf((hc1["position"] as Vector3).y - (cpos.y + 0.93)) < 0.07, "cart collision top matches the cart bed (%.2f vs 0.93)" % ((hc1["position"] as Vector3).y - cpos.y if not hc1.is_empty() else -9.0))
 	var qc2 := PhysicsRayQueryParameters3D.create(cart.to_global(Vector3(0.0, 0.6, 3.0)), cart.to_global(Vector3(0.0, 0.6, 0.0)))
-	qc2.exclude = [terrain_rid]
+	qc2.exclude = terrain_excl()
 	var hc2 := pspace.intersect_ray(qc2)
 	var cart_side := -1.0
 	if not hc2.is_empty() and hc2.get("collider") == cart:
@@ -1076,14 +1093,14 @@ func run() -> void:
 	# market stall: awning above and counter side
 	var stall: VillageMarketStall = village.market_stalls[0]
 	var qs1 := PhysicsRayQueryParameters3D.create(stall.to_global(Vector3(0.5, 5.0, 0.35)), stall.to_global(Vector3(0.5, -1.0, 0.35)))
-	qs1.exclude = [terrain_rid]
+	qs1.exclude = terrain_excl()
 	var hs1 := pspace.intersect_ray(qs1)
 	var stall_top := -1.0
 	if not hs1.is_empty() and hs1.get("collider") == stall:
 		stall_top = stall.to_local(hs1["position"] as Vector3).y
 	check(stall_top > 1.9 and stall_top < 2.45, "stall awning collision sits above the counter (local y %.2f)" % stall_top)
 	var qs2 := PhysicsRayQueryParameters3D.create(stall.to_global(Vector3(0.0, 0.5, 3.0)), stall.to_global(Vector3(0.0, 0.5, 0.0)))
-	qs2.exclude = [terrain_rid]
+	qs2.exclude = terrain_excl()
 	var hs2 := pspace.intersect_ray(qs2)
 	var stall_side := -1.0
 	if not hs2.is_empty() and hs2.get("collider") == stall:
@@ -1092,14 +1109,14 @@ func run() -> void:
 
 	# blacksmith: back wall is solid, front is open
 	var qsm1 := PhysicsRayQueryParameters3D.create(smith.to_global(Vector3(0.0, 1.3, 0.0)), smith.to_global(Vector3(0.0, 1.3, -3.5)))
-	qsm1.exclude = [terrain_rid, player.get_rid()]
+	qsm1.exclude = terrain_excl([player.get_rid()])
 	var hsm1 := pspace.intersect_ray(qsm1)
 	var smith_back := -99.0
 	if not hsm1.is_empty() and hsm1.get("collider") == smith:
 		smith_back = smith.to_local(hsm1["position"] as Vector3).z
 	check(absf(smith_back - (-smith.depth * 0.5 + 0.14)) < 0.08, "blacksmith back wall collision matches the wall (local z %.2f)" % smith_back)
 	var qsm2 := PhysicsRayQueryParameters3D.create(smith.to_global(Vector3(0.0, 1.3, 4.0)), smith.to_global(Vector3(0.0, 1.3, 1.0)))
-	qsm2.exclude = [terrain_rid, player.get_rid()]
+	qsm2.exclude = terrain_excl([player.get_rid()])
 	var hsm2 := pspace.intersect_ray(qsm2)
 	check(hsm2.is_empty(), "blacksmith front is open (no wall across the entrance)")
 	# blacksmith interior details (weapon rack, tool board, material shelf, coal, ingots, crates)
@@ -1117,7 +1134,7 @@ func run() -> void:
 	check(smith_meshes >= 100 and smith_shapes >= 20, "blacksmith interior is detailed (meshes=%d shapes=%d)" % [smith_meshes, smith_shapes])
 	# weapon rack on the right side has collision; the walk-in lane (x around 0) stays open
 	var qrack := PhysicsRayQueryParameters3D.create(smith.to_global(Vector3(smith.width * 0.5 - 0.42, 1.0, 4.0)), smith.to_global(Vector3(smith.width * 0.5 - 0.42, 1.0, 0.0)))
-	qrack.exclude = [terrain_rid, player.get_rid()]
+	qrack.exclude = terrain_excl([player.get_rid()])
 	var hrack := pspace.intersect_ray(qrack)
 	var rack_z := -99.0
 	if not hrack.is_empty() and hrack.get("collider") == smith:
@@ -1452,8 +1469,8 @@ func run() -> void:
 	var best_slope := 0.0
 	for ix in 40:
 		for iz in 40:
-			var sx := -72.0 + ix * 3.6
-			var sz := -72.0 + iz * 3.6
+			var sx := village.position.x - 72.0 + ix * 3.6
+			var sz := village.position.z - 72.0 + iz * 3.6
 			if Vector2(sx, sz).distance_to(Vector2(village.position.x, village.position.z)) < 54.0:
 				continue
 			if world.ground_height(sx, sz) < world.terrain.sea_level + 2.0:
@@ -1470,7 +1487,7 @@ func run() -> void:
 		var yaw_k := k * PI / 4.0
 		var wdir := Vector3(-sin(yaw_k), 0.0, -cos(yaw_k))
 		var cclear := 10.0
-		for child in world.props.get_children():
+		for child in all_props():
 			var prop := child as Node3D
 			if prop == null:
 				continue
@@ -1516,21 +1533,20 @@ func run() -> void:
 	var chit := pspace.intersect_ray(cq)
 	check(chit.is_empty() or (chit["position"] as Vector3).distance_to(pivot) > dist_now - 0.1, "camera does not sit inside the wall")
 
-	# rough mobile budget: count drawn meshes and collision shapes (no phone here)
-	var meshes := 0
+	# rough mobile budget for the village itself: count meshes and collision shapes (no phone here).
+	# The huge island (terrain chunks, trees, rocks) is budgeted in section N.
+	var meshes := count_meshes(village)
 	var shapes := 0
-	var pending: Array[Node] = [world]
+	var pending: Array[Node] = [village]
 	while not pending.is_empty():
 		var nd: Node = pending.pop_back()
-		if nd is MeshInstance3D:
-			meshes += 1
-		elif nd is CollisionShape3D:
+		if nd is CollisionShape3D:
 			shapes += 1
 		for ch in nd.get_children():
 			pending.append(ch)
 	# Budget raised from 1700 to 2100 in update 7: one two-storey house was added (about 320 meshes).
-	check(meshes < 2100, "mesh count stays in a mobile budget (%d meshes)" % meshes)
-	check(shapes < 900, "collision shape count stays in a mobile budget (%d shapes)" % shapes)
+	check(meshes < 2100, "village mesh count stays in a mobile budget (%d meshes)" % meshes)
+	check(shapes < 900, "village collision shape count stays in a mobile budget (%d shapes)" % shapes)
 	print("  village: houses=%d stalls=%d fences=%d barrels=%d carts=%d meshes=%d shapes=%d" % [village.houses.size(), village.market_stalls.size(), village.fences.size(), village.barrels.size(), village.carts.size(), meshes, shapes])
 
 	# ---------- K. update 006: graphics settings menu (quality, render scale, render distance) ----------
@@ -1762,18 +1778,18 @@ func run() -> void:
 			await frames(2)
 		# floors: ground floor ceiling, upper floor slab and its stairwell opening
 		var l_pq := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(-1.0, 0.3, 1.8)), l_th.to_global(Vector3(-1.0, 6.0, 1.8)))
-		l_pq.exclude = [terrain_rid, player.get_rid()]
+		l_pq.exclude = terrain_excl([player.get_rid()])
 		var l_ph := pspace.intersect_ray(l_pq)
 		var l_ceil_y := l_th.to_local(l_ph["position"] as Vector3).y if not l_ph.is_empty() else -1.0
 		check(l_ceil_y > 2.9 and l_ceil_y < 3.4, "update 7: ground floor has a solid ceiling slab above head height (at %.2f m)" % l_ceil_y)
 		var l_pq2 := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(0.0, l_th.FLOOR2_TOP + 0.25, 0.5)), l_th.to_global(Vector3(0.0, 9.0, 0.5)))
-		l_pq2.exclude = [terrain_rid, player.get_rid()]
+		l_pq2.exclude = terrain_excl([player.get_rid()])
 		var l_ph2 := pspace.intersect_ray(l_pq2)
 		var l_roof_y := l_th.to_local(l_ph2["position"] as Vector3).y if not l_ph2.is_empty() else -1.0
 		check(l_roof_y - l_th.FLOOR2_TOP >= 2.7, "update 7: upper floor has a clear ceiling and roof above it (%.2f m above the floor)" % (l_roof_y - l_th.FLOOR2_TOP))
 		var l_open_z := (l_th.stair_top_z + l_th.OPEN_Z1) * 0.5
 		var l_pq3 := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(l_th.stair_cx, 5.0, l_open_z)), l_th.to_global(Vector3(l_th.stair_cx, 0.0, l_open_z)))
-		l_pq3.exclude = [terrain_rid, player.get_rid()]
+		l_pq3.exclude = terrain_excl([player.get_rid()])
 		var l_ph3 := pspace.intersect_ray(l_pq3)
 		var l_open_y := l_th.to_local(l_ph3["position"] as Vector3).y if not l_ph3.is_empty() else -1.0
 		check(l_open_y > 0.5 and l_open_y < 3.1, "update 7: the upper floor has a stairwell opening over the stairs (hit at %.2f m, no slab)" % l_open_y)
@@ -1838,12 +1854,12 @@ func run() -> void:
 		l_th.back_door.close_door()
 		await frames(40)
 		var l_bq1 := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 - 1.5)), l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 + 0.6)))
-		l_bq1.exclude = [terrain_rid, player.get_rid()]
+		l_bq1.exclude = terrain_excl([player.get_rid()])
 		var l_bh1 := pspace.intersect_ray(l_bq1)
 		l_th.back_door.open_door()
 		await frames(40)
 		var l_bq2 := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 - 1.5)), l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 + 0.6)))
-		l_bq2.exclude = [terrain_rid, player.get_rid()]
+		l_bq2.exclude = terrain_excl([player.get_rid()])
 		var l_bh2 := pspace.intersect_ray(l_bq2)
 		check(not l_bh1.is_empty() and l_bh1.get("collider") == l_th.back_door and l_bh2.is_empty(), "update 7: the back door blocks when closed and is clear when open")
 		l_th.back_door.close_door()
@@ -2103,6 +2119,7 @@ func run() -> void:
 		var m_pts := {
 			"stick": m_pr.stick_home(), "jump": m_pr.jump_center(), "run": m_pr.run_center(),
 			"use": m_pr.interact_center(), "view": m_pr.view_center(), "lock": m_pr.lock_center(),
+			"fast": m_pr.fast_center(),
 		}
 		var m_names := m_pts.keys()
 		for m_i in m_names.size():
@@ -2124,7 +2141,7 @@ func run() -> void:
 				m_ui_ok = false
 				print("  touch button overlaps settings button: ", m_names[m_i], " size ", m_sz)
 		m_pr.free()
-	check(m_ui_ok, "update 8: 3P/1P and LOCK buttons do not overlap the joystick, RUN, JUMP, USE or settings button, and fit on phone screens")
+	check(m_ui_ok, "update 8: 3P/1P, LOCK and FAST buttons do not overlap the joystick, RUN, JUMP, USE or settings button, and fit on phone screens")
 	var m_ui_btn_dist := m_ui_tc.view_center().distance_to(m_ui_tc.lock_center())
 	check(m_ui_tc.button_radius() < 80.0 and m_ui_btn_dist >= m_ui_tc.button_radius() * 2.5, "update 8: the two camera buttons are finger sized and separate on the real touch layer")
 
@@ -2183,12 +2200,12 @@ func run() -> void:
 		check(not m_bd.is_open and Vector3(m_vclosed.x, 0.0, m_vclosed.z).normalized().dot(Vector3(-1.0, 0.0, 0.0)) > 0.995, "update 8: back door is closed at its closed angle again")
 		# back door collision follows the fixed leaf: closed blocks the doorway, open is clear
 		var m_qc := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 - 1.5)), l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 + 0.6)))
-		m_qc.exclude = [terrain_rid, player.get_rid()]
+		m_qc.exclude = terrain_excl([player.get_rid()])
 		var m_hc := pspace.intersect_ray(m_qc)
 		m_bd.open_door()
 		await frames(45)
 		var m_qo := PhysicsRayQueryParameters3D.create(l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 - 1.5)), l_th.to_global(Vector3(0.0, 1.1, -l_th.depth * 0.5 + 0.6)))
-		m_qo.exclude = [terrain_rid, player.get_rid()]
+		m_qo.exclude = terrain_excl([player.get_rid()])
 		var m_ho := pspace.intersect_ray(m_qo)
 		check(not m_hc.is_empty() and m_hc.get("collider") == m_bd and m_ho.is_empty(), "update 8: back door blocks the doorway closed and gives a clear way open (collision follows the leaf)")
 		m_bd.close_door()
@@ -2231,7 +2248,7 @@ func run() -> void:
 			var m_smid := l_th.to_global(Vector3(l_th.stair_cx, l_th.FLOOR2_TOP + 1.0, (l_th.stair_top_z + l_th.stair_bot_z) * 0.5))
 			var m_sbase := l_th.to_global(Vector3(l_th.stair_cx, 0.2, (l_th.stair_top_z + l_th.stair_bot_z) * 0.5))
 			var m_sq := PhysicsRayQueryParameters3D.create(m_smid, m_sbase)
-			m_sq.exclude = [terrain_rid, player.get_rid()]
+			m_sq.exclude = terrain_excl([player.get_rid()])
 			var m_sh := pspace.intersect_ray(m_sq)
 			check(not m_sh.is_empty() and m_sh.get("collider") == m_sc and absf((m_sh["position"] as Vector3).y - (l_th.global_position.y + l_th.FLOOR2_TOP * 0.5)) < 0.35, "update 8: the stair ramp collider belongs to the staircase object and still gives a smooth surface")
 		# the scene can be dropped into another building: instantiate it alone and check it builds and collides
@@ -2250,7 +2267,7 @@ func run() -> void:
 			var m_tmid := m_tmp_sc.to_global(Vector3(0.0, m_tmp_sc.rise + 1.0, -m_tmp_sc.run * 0.5))
 			var m_tbase := m_tmp_sc.to_global(Vector3(0.0, 0.15, -m_tmp_sc.run * 0.5))
 			var m_tq := PhysicsRayQueryParameters3D.create(m_tmid, m_tbase)
-			m_tq.exclude = [terrain_rid, player.get_rid()]
+			m_tq.exclude = terrain_excl([player.get_rid()])
 			var m_thit := pspace.intersect_ray(m_tq)
 			check(m_tmp_sc.built and m_tmp_shapes >= 4 and count_meshes(m_tmp_sc) == 26 and not m_thit.is_empty() and m_thit.get("collider") == m_tmp_sc, "update 8: staircase scene works alone (reusable in other buildings) with meshes and collision (%d shapes)" % m_tmp_shapes)
 			game.remove_child(m_tmp_sc)
@@ -2264,6 +2281,457 @@ func run() -> void:
 	pin.touch = null
 	root.remove_child(m_tc)
 	m_tc.free()
+	rig.set_mode(CameraRig.Mode.THIRD)
+	rig.yaw = 0.0
+	rig.pitch = -0.32
+	player.teleport(world.get_spawn_position())
+	await frames(30)
+
+	# ---------- N. World Prototype 001: huge island, tower placeholder, settlement sites, vegetation, FAST ----------
+	var w_t := world.terrain
+	var w_veg := world.vegetation
+	var w_rocks := world.env_objects
+	var w_sites := world.sites
+	Input.action_release("move_forward")
+	Input.action_release("run")
+	rig.set_mode(CameraRig.Mode.THIRD)
+	rig.yaw = 0.0
+	rig.pitch = -0.32
+	player.teleport(world.get_spawn_position())
+	await frames(30)
+
+	# --- world 1: huge island, water around it, natural elevation, simple brown ground ---
+	check(is_equal_approx(w_t.size, WorldLayout.WORLD_SIZE) and w_t.size >= 1200.0, "world 1: huge terrain square (%.0f m x %.0f m)" % [w_t.size, w_t.size])
+	check(w_t.chunks.size() == 100 and w_t.chunks_per_side == 10 and w_t.chunks[0] is StaticBody3D, "world 1: terrain is chunked (%d x %d chunks, each its own collision body)" % [w_t.chunks_per_side, w_t.chunks_per_side])
+	var w_water_ok := true
+	var w_land_r_min := 99999.0
+	var w_land_r_max := 0.0
+	for w_k in 24:
+		var w_a := TAU * w_k / 24.0
+		var w_dir := Vector2(cos(w_a), sin(w_a))
+		var w_r := 0.0
+		var w_last_dry := 0.0
+		while w_r <= w_t.size * 0.5:
+			if w_t.height_at(w_dir.x * w_r, w_dir.y * w_r) > w_t.sea_level:
+				w_last_dry = w_r
+			w_r += 8.0
+		w_land_r_min = minf(w_land_r_min, w_last_dry)
+		w_land_r_max = maxf(w_land_r_max, w_last_dry)
+		for w_rr in [w_last_dry + 24.0, w_t.size * 0.5 - 10.0]:
+			if w_t.height_at(w_dir.x * w_rr, w_dir.y * w_rr) >= w_t.sea_level:
+				w_water_ok = false
+	check(w_water_ok, "world 1: water surrounds the whole island (24 directions, sea beyond the coast)")
+	check(w_land_r_min > 500.0 and w_land_r_max < 720.0, "world 1: one large continuous landmass (coast radius %.0f .. %.0f m)" % [w_land_r_min, w_land_r_max])
+	var w_wmesh: PlaneMesh = world.water.mesh as PlaneMesh
+	check(world.water_system.get_parent() == world and is_equal_approx(world.water_system.position.y, WorldLayout.SEA_LEVEL) and w_wmesh != null and w_wmesh.size.x >= w_t.size * 2.0, "world 1: separate water plane covers the sea around the island at sea level")
+
+	var w_dry := 0
+	var w_steep := 0
+	var w_flat := 0
+	var w_mid := 0
+	var w_hmin := 99999.0
+	var w_hmax := -99999.0
+	for w_iz in 60:
+		for w_ix in 60:
+			var w_x := -w_t.size * 0.5 + 12.0 + w_ix * (w_t.size - 24.0) / 59.0
+			var w_z := -w_t.size * 0.5 + 12.0 + w_iz * (w_t.size - 24.0) / 59.0
+			var w_h := w_t.height_at(w_x, w_z)
+			w_hmin = minf(w_hmin, w_h)
+			w_hmax = maxf(w_hmax, w_h)
+			if w_h > w_t.sea_level + 0.5:
+				w_dry += 1
+				var w_sl := w_t.slope_at(w_x, w_z)
+				if w_sl > 0.6:
+					w_steep += 1
+				elif w_sl > 0.12:
+					w_mid += 1
+				elif w_sl < 0.05:
+					w_flat += 1
+	var w_area := float(w_dry) * (w_t.size * w_t.size) / 3600.0
+	check(w_dry > 1500 and w_area > 600000.0, "world 1: big landmass with plenty of wilderness (about %.0f m2 dry, %d%% of the map)" % [w_area, int(round(100.0 * float(w_dry) / 3600.0))])
+	check(w_hmax - w_hmin > 25.0 and w_hmax < 90.0, "world 1: natural elevation range, not flat (heights %.1f .. %.1f m)" % [w_hmin, w_hmax])
+	check(w_flat > 10 and w_mid > 100 and w_steep > 20, "world 1: hills, valleys, cliffs and flatter areas all exist (flat=%d hills=%d steep=%d of %d dry samples)" % [w_flat, w_mid, w_steep, w_dry])
+	var w_brown_ok := true
+	for w_hn in [2.0, 10.0, 25.0, 40.0]:
+		for w_ny in [1.0, 0.6]:
+			var w_c := w_t.surface_color(w_hn, w_ny)
+			if not (w_c.r > w_c.g and w_c.g > w_c.b and w_c.r < 0.8):
+				w_brown_ok = false
+	check(w_brown_ok, "world 1: terrain is a basic brown colour only (no grass textures or final materials; easy to recolour)")
+
+	# --- world 2: central tower placeholder (large black circle at the exact map centre, completely empty) ---
+	var w_tc := w_sites.tower_center
+	var w_tp := Vector2(w_tc.x, w_tc.z)
+	check(w_tp.is_equal_approx(WorldLayout.TOWER_CENTER) and w_tp == Vector2.ZERO, "world 2: tower placeholder is at the exact map centre (0, 0) (got %s)" % str(w_tp))
+	check(is_equal_approx(w_sites.tower_radius, 60.0) and w_sites.tower_disc != null and w_sites.tower_disc.mesh is CylinderMesh, "world 2: central black circle is large (radius %.0f m, diameter %.0f m)" % [w_sites.tower_radius, w_sites.tower_radius * 2.0])
+	if w_sites.tower_disc != null and w_sites.tower_disc.mesh is CylinderMesh:
+		var w_disc := w_sites.tower_disc.mesh as CylinderMesh
+		var w_mat := w_sites.tower_disc.material_override as StandardMaterial3D
+		var w_black := w_mat != null and w_mat.albedo_color.r < 0.08 and w_mat.albedo_color.g < 0.08 and w_mat.albedo_color.b < 0.08
+		check(w_disc.top_radius >= 59.9 and w_disc.bottom_radius >= 59.9 and w_black, "world 2: central circle is clearly black (unshaded near-black disc)")
+		check(w_sites.tower_disc.global_position.distance_to(Vector3(0.0, w_t.pad_height("tower") + 0.02, 0.0)) < 0.05 and is_equal_approx(w_tc.y, w_t.pad_height("tower")), "world 2: central circle lies flat on the tower pad at the centre")
+	var w_tower_flat := true
+	for w_k in 16:
+		var w_a := TAU * w_k / 16.0
+		for w_rr in [0.0, 20.0, 40.0, 55.0, 60.0]:
+			if absf(w_t.height_at(cos(w_a) * w_rr, sin(w_a) * w_rr) - w_t.pad_height("tower")) > 0.05:
+				w_tower_flat = false
+	check(w_tower_flat, "world 2: ground inside and under the central circle is level")
+	var w_tower_empty := true
+	for child in all_props():
+		var w_pp := (child as Node3D).position
+		if Vector2(w_pp.x, w_pp.z).length() < WorldLayout.TOWER_CLEAR_RADIUS:
+			w_tower_empty = false
+	for ch in w_sites.tower_site.get_children():
+		if ch != w_sites.tower_disc:
+			w_tower_empty = false
+	for ch in world.village.get_children():
+		var w_vn := ch as Node3D
+		if w_vn != null and Vector2(w_vn.global_position.x, w_vn.global_position.z).length() < 100.0:
+			w_tower_empty = false
+	for ch in w_sites.site_nodes:
+		if Vector2(ch.position.x, ch.position.z).length() < 100.0:
+			w_tower_empty = false
+	for ch in w_sites.get_children():
+		if ch != w_sites.tower_site and ch is Node3D:
+			var w_sn := ch as Node3D
+			if Vector2(w_sn.position.x, w_sn.position.z).length() < 100.0:
+				w_tower_empty = false
+	check(w_tower_empty, "world 2: the central circle is completely empty (no tower, buildings, trees, rocks, objects or decorations)")
+	var w_under := PhysicsShapeQueryParameters3D.new()
+	var w_sphere := SphereShape3D.new()
+	w_sphere.radius = 2.0
+	w_under.shape = w_sphere
+	w_under.transform = Transform3D(Basis.IDENTITY, Vector3(0.0, w_tc.y + 1.0, 0.0))
+	w_under.collision_mask = 1
+	var w_hits := pspace.intersect_shape(w_under, 32)
+	var w_only_terrain := true
+	if w_hits.is_empty():
+		w_only_terrain = false
+	for w_hit in w_hits:
+		if not (w_hit["collider"] is TerrainChunk):
+			w_only_terrain = false
+	check(w_only_terrain, "world 2: nothing solid stands on the central circle (only the level terrain pad)")
+
+	# --- world 3: three separated future village settlement sites (not built) ---
+	check(w_sites.sites.size() == 3 and WorldLayout.SITES.size() == 3, "world 3: three distinct future village settlement sites exist")
+	var w_site_ok := true
+	var w_site_flat := true
+	var w_site_dry := true
+	var w_site_clear := true
+	var w_vsite := Vector2(world.village.position.x, world.village.position.z)
+	var w_min_sep := 99999.0
+	var w_min_tower := 99999.0
+	var w_centers: Array[Vector2] = []
+	for w_s in w_sites.sites:
+		var w_pos: Vector2 = w_s["pos"]
+		w_centers.append(w_pos)
+		var w_ph := w_t.pad_height(str(w_s["id"]))
+		if w_ph < w_t.sea_level + 4.0:
+			w_site_dry = false
+		if float(w_s["flat_radius"]) < 40.0 or float(w_s["reserve_radius"]) < float(w_s["flat_radius"]) + 10.0:
+			w_site_ok = false
+		for w_k in 16:
+			var w_a := TAU * w_k / 16.0
+			for w_rr in [0.0, 20.0, 35.0, float(w_s["flat_radius"])]:
+				if absf(w_t.height_at(w_pos.x + cos(w_a) * w_rr, w_pos.y + sin(w_a) * w_rr) - w_ph) > 0.05:
+					w_site_flat = false
+		w_min_sep = minf(w_min_sep, w_pos.distance_to(w_vsite))
+		w_min_tower = minf(w_min_tower, w_pos.length() - WorldLayout.TOWER_RADIUS)
+	for w_i in w_centers.size():
+		for w_j in range(w_i + 1, w_centers.size()):
+			w_min_sep = minf(w_min_sep, w_centers[w_i].distance_to(w_centers[w_j]))
+	for child in all_props():
+		var w_pp := (child as Node3D).position
+		for w_s in w_sites.sites:
+			var w_pos: Vector2 = w_s["pos"]
+			if Vector2(w_pp.x, w_pp.z).distance_to(w_pos) < float(w_s["reserve_radius"]):
+				w_site_clear = false
+	for w_s in w_sites.sites:
+		if (w_s["node"] as Node3D).get_child_count() != 0:
+			w_site_clear = false
+	check(w_site_ok, "world 3: each site has enough flat usable ground and space around it (44 m flat radius, 60 m reserved)")
+	check(w_site_flat and w_site_dry, "world 3: every settlement site is level, dry, usable ground")
+	check(w_min_sep > 550.0, "world 3: sites are separated by substantial wilderness (closest gap %.0f m between all settlement locations)" % w_min_sep)
+	check(w_min_tower > 300.0, "world 3: settlement sites stay far from the central tower circle (closest edge %.0f m)" % w_min_tower)
+	check(w_site_clear, "world 3: settlement sites are empty (no buildings and no trees or rocks inside the reserved ground)")
+	check(w_vsite.is_equal_approx(WorldLayout.VILLAGE_SITE) and world.village.houses.size() == 5 and world.village.two_storey_houses.size() == 1, "world 3: existing village prototype is kept and placed at the village site on the big island")
+
+	# --- world 4: independent tree and rock objects (separate from the terrain) ---
+	var w_tree_scene := load("res://scenes/vegetation/tree.tscn") as PackedScene
+	var w_rock_scene := load("res://scenes/vegetation/rock.tscn") as PackedScene
+	check(w_tree_scene != null and w_rock_scene != null, "world 4: reusable tree and rock scenes exist")
+	check(w_veg.trees.size() >= 1000 and w_rocks.rocks.size() >= 300, "world 4: trees and rocks cover the island (trees=%d rocks=%d)" % [w_veg.trees.size(), w_rocks.rocks.size()])
+	var w_tree_ok := true
+	var w_tree_col_ok := true
+	var w_tree_lod_ok := true
+	var w_species := [false, false, false]
+	var w_tree_chunk_ids := {}
+	for w_tr in w_veg.trees:
+		if not (w_tr is TreeObject) or not (w_tr is StaticBody3D):
+			w_tree_ok = false
+			continue
+		if w_tr.get_parent() == null or w_tr.get_parent().get_parent() != w_veg:
+			w_tree_ok = false
+		if w_t.is_ancestor_of(w_tr) or not w_veg.is_ancestor_of(w_tr):
+			w_tree_ok = false
+		if w_tr.is_processing() or w_tr.is_physics_processing() or not w_tr.is_in_group("vegetation"):
+			w_tree_ok = false
+		if w_tr.get_parent() != null:
+			w_tree_chunk_ids[w_tr.get_parent().get_instance_id()] = true
+		var w_shape_node: CollisionShape3D = null
+		var w_far: MeshInstance3D = null
+		var w_near = null
+		for ch in w_tr.get_children():
+			if ch is CollisionShape3D:
+				w_shape_node = ch as CollisionShape3D
+			elif ch is MeshInstance3D:
+				var w_mi := ch as MeshInstance3D
+				if w_mi.name == "FarLOD":
+					w_far = w_mi
+				elif w_near == null:
+					w_near = w_mi
+		if w_shape_node == null or not (w_shape_node.shape is CylinderShape3D) or (w_shape_node.shape as CylinderShape3D).radius <= 0.0:
+			w_tree_col_ok = false
+		if w_far == null or not is_equal_approx(w_far.visibility_range_begin, w_veg.lod_distance) or not is_equal_approx(w_far.visibility_range_end, w_veg.view_distance) or w_far.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			w_tree_lod_ok = false
+		if w_near == null or not is_equal_approx((w_near as MeshInstance3D).visibility_range_end, w_veg.lod_distance):
+			w_tree_lod_ok = false
+		if w_tr.variant >= 0 and w_tr.variant < 3:
+			w_species[w_tr.variant] = true
+	check(w_tree_ok, "world 4: every tree is an independent StaticBody3D in a vegetation chunk, not in the terrain, with no per-frame processing")
+	check(w_tree_col_ok, "world 4: every tree has its own trunk collision shape")
+	check(w_tree_lod_ok, "world 4: trees have near detail meshes and a far low-detail mesh (LOD ranges set)")
+	check(w_species[0] and w_species[1] and w_species[2], "world 4: several tree shapes grow on the island (pine, broadleaf, tall pine)")
+	check(w_tree_chunk_ids.size() >= 10, "world 4: trees are grouped in %d chunk containers for distance visibility" % w_tree_chunk_ids.size())
+	# move and remove one tree: terrain and the other trees do not change
+	var w_t0 := w_veg.trees[0]
+	var w_t1 := w_veg.trees[w_veg.trees.size() - 1]
+	var w_t0_new := Vector3(w_t0.position.x + 3.0, w_t0.position.y, w_t0.position.z)
+	var w_h_before0 := w_t.height_at(w_t0_new.x, w_t0_new.z)
+	var w_h_before1 := w_t.height_at(w_t1.position.x, w_t1.position.z)
+	var w_rm_count := w_veg.trees.size()
+	w_t0.move_to(w_t0_new, 0.7)
+	check(w_t0.position.is_equal_approx(w_t0_new) and not w_t.is_ancestor_of(w_t0), "world 4: a single tree can be moved (own transform, terrain untouched)")
+	w_veg.remove_tree(w_t0)
+	await frames(2)
+	check(not is_instance_valid(w_t0) and w_veg.trees.size() == w_rm_count - 1 and w_t.height_at(w_t0_new.x, w_t0_new.z) == w_h_before0 and w_t.height_at(w_t1.position.x, w_t1.position.z) == w_h_before1 and w_t.chunks.size() == 100, "world 4: removing one tree leaves the terrain and the other trees unchanged")
+	# a fresh tree scene dropped in the world works alone (replaceable, with collision)
+	var w_iso_tree := w_tree_scene.instantiate() as TreeObject
+	w_iso_tree.size_scale = 1.2
+	game.add_child(w_iso_tree)
+	w_iso_tree.position = Vector3(0.0, w_t.pad_height("tower"), 25.0)
+	await frames(2)
+	var w_tq := PhysicsRayQueryParameters3D.create(Vector3(-3.0, w_iso_tree.position.y + 0.8, 25.0), Vector3(3.0, w_iso_tree.position.y + 0.8, 25.0))
+	w_tq.exclude = terrain_excl([player.get_rid()])
+	var w_thit := pspace.intersect_ray(w_tq)
+	check(w_iso_tree.built and count_meshes(w_iso_tree) >= 3 and not w_thit.is_empty() and w_thit.get("collider") == w_iso_tree, "world 4: a fresh tree scene works alone (reusable, replaceable, solid trunk)")
+	w_iso_tree.remove_object()
+	await frames(2)
+	check(not is_instance_valid(w_iso_tree), "world 4: a tree object can be removed again")
+
+	var w_rock_ok := true
+	var w_rock_col_ok := true
+	var w_rock_lod_ok := true
+	var w_rock_chunk_ids := {}
+	for w_rk in w_rocks.rocks:
+		if not (w_rk is RockObject) or not (w_rk is StaticBody3D):
+			w_rock_ok = false
+			continue
+		if w_rk.get_parent() == null or w_rk.get_parent().get_parent() != w_rocks:
+			w_rock_ok = false
+		if w_t.is_ancestor_of(w_rk) or not w_rocks.is_ancestor_of(w_rk):
+			w_rock_ok = false
+		if w_rk.is_processing() or w_rk.is_physics_processing() or not w_rk.is_in_group("environment_objects"):
+			w_rock_ok = false
+		if w_rk.get_parent() != null:
+			w_rock_chunk_ids[w_rk.get_parent().get_instance_id()] = true
+		var w_rcol: CollisionShape3D = null
+		var w_rfar: MeshInstance3D = null
+		for ch in w_rk.get_children():
+			if ch is CollisionShape3D:
+				w_rcol = ch as CollisionShape3D
+			elif ch is MeshInstance3D and (ch as MeshInstance3D).name == "FarLOD":
+				w_rfar = ch as MeshInstance3D
+		if w_rcol == null or not (w_rcol.shape is ConvexPolygonShape3D) or (w_rcol.shape as ConvexPolygonShape3D).points.size() < 8:
+			w_rock_col_ok = false
+		if w_rfar == null or not is_equal_approx(w_rfar.visibility_range_begin, w_rocks.lod_distance) or w_rfar.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			w_rock_lod_ok = false
+	check(w_rock_ok, "world 4: every rock is an independent StaticBody3D in a rock chunk, not in the terrain, with no per-frame processing")
+	check(w_rock_col_ok, "world 4: every rock has its own small convex-hull collision")
+	check(w_rock_lod_ok, "world 4: rocks have a far low-detail mesh (LOD ranges set)")
+	check(w_rock_chunk_ids.size() >= 5, "world 4: rocks are grouped in %d chunk containers for distance visibility" % w_rock_chunk_ids.size())
+	var w_rk0 := w_rocks.rocks[0]
+	var w_rk_pos := w_rk0.position
+	var w_rk_h := w_t.height_at(w_rk_pos.x, w_rk_pos.z)
+	var w_rk_count := w_rocks.rocks.size()
+	w_rocks.remove_rock(w_rk0)
+	await frames(2)
+	check(not is_instance_valid(w_rk0) and w_rocks.rocks.size() == w_rk_count - 1 and w_t.height_at(w_rk_pos.x, w_rk_pos.z) == w_rk_h and w_t.chunks.size() == 100, "world 4: removing one rock leaves the terrain and the other rocks unchanged")
+	var w_iso_rock := w_rock_scene.instantiate() as RockObject
+	w_iso_rock.size_scale = 1.3
+	game.add_child(w_iso_rock)
+	w_iso_rock.position = Vector3(10.0, w_t.pad_height("tower"), 30.0)
+	await frames(2)
+	var w_rq := PhysicsRayQueryParameters3D.create(Vector3(10.0, w_iso_rock.position.y + 6.0, 30.0), Vector3(10.0, w_iso_rock.position.y - 0.5, 30.0))
+	w_rq.exclude = terrain_excl([player.get_rid()])
+	var w_rhit := pspace.intersect_ray(w_rq)
+	check(w_iso_rock.built and w_iso_rock.is_in_group("environment_objects") and not w_rhit.is_empty() and w_rhit.get("collider") == w_iso_rock, "world 4: a fresh rock scene works alone with its own collision (replaceable)")
+	w_iso_rock.remove_object()
+	await frames(2)
+	check(not is_instance_valid(w_iso_rock), "world 4: a rock object can be removed again")
+
+	# --- world 5: system separation ---
+	var w_arch_ok := w_veg.get_parent() == world and w_rocks.get_parent() == world and w_sites.get_parent() == world
+	w_arch_ok = w_arch_ok and world.water_system.get_parent() == world and world.village.get_parent() == world
+	for ch in w_t.get_children():
+		if not (ch is TerrainChunk):
+			w_arch_ok = false
+	check(w_arch_ok, "world 5: terrain, water, vegetation, rocks, village and reserved sites are separate systems (terrain holds only terrain chunks)")
+	check(not w_t.is_ancestor_of(world.village) and not w_t.is_ancestor_of(w_veg) and not w_t.is_ancestor_of(w_rocks) and not w_t.is_ancestor_of(w_sites), "world 5: terrain contains no trees, rocks, buildings or site markers")
+
+	# --- world 6: phone performance techniques ---
+	player.teleport(world.get_spawn_position())
+	rig.set_mode(CameraRig.Mode.THIRD)
+	rig.yaw = 0.0
+	await frames(20)
+	var w_cam := root.get_camera_3d()
+	var w_far: float = w_cam.far if w_cam != null else 180.0
+	w_t.update_visibility(w_cam.global_position, w_far)
+	w_veg.update_visibility(w_cam.global_position)
+	w_rocks.update_visibility(w_cam.global_position)
+	var w_t_vis := 0
+	for c in w_t.chunks:
+		if c.mesh_instance.visible:
+			w_t_vis += 1
+	var w_v_vis := 0
+	var w_v_meshes := 0
+	for key in w_veg.chunks:
+		var w_chunk_node: Node3D = w_veg.chunks[key]
+		if w_chunk_node.visible:
+			w_v_vis += 1
+			w_v_meshes += count_meshes(w_chunk_node)
+	var w_r_vis := 0
+	for key in w_rocks.chunks:
+		if (w_rocks.chunks[key] as Node3D).visible:
+			w_r_vis += 1
+	check(w_t_vis > 0 and w_t_vis < w_t.chunks.size(), "world 6: far terrain chunks are hidden (distance-based visibility: %d of %d visible at spawn)" % [w_t_vis, w_t.chunks.size()])
+	check(w_veg.chunks.size() >= 10 and w_v_vis > 0 and w_v_vis < w_veg.chunks.size(), "world 6: far tree chunks are hidden (distance-based visibility: %d of %d visible at spawn)" % [w_v_vis, w_veg.chunks.size()])
+	check(w_rocks.chunks.size() >= 5 and w_r_vis > 0 and w_r_vis < w_rocks.chunks.size(), "world 6: far rock chunks are hidden (distance-based visibility: %d of %d visible at spawn)" % [w_r_vis, w_rocks.chunks.size()])
+	var w_chunk_mesh: Mesh = w_t.chunks[0].mesh_instance.mesh
+	var w_chunk_verts: PackedVector3Array = w_chunk_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	check(w_chunk_verts.size() == 441 and w_chunk_mesh.get_surface_count() == 1, "world 6: terrain chunk meshes stay light (21 x 21 vertices per 160 m chunk)")
+	var w_total_meshes := count_meshes(world)
+	var w_total_shapes := 0
+	var w_visible_meshes := 0
+	var w_pend: Array[Node] = [world]
+	while not w_pend.is_empty():
+		var w_nd: Node = w_pend.pop_back()
+		if w_nd is CollisionShape3D:
+			w_total_shapes += 1
+		for ch in w_nd.get_children():
+			w_pend.append(ch)
+	w_visible_meshes = count_meshes(world.village) + w_v_meshes
+	for c in w_t.chunks:
+		if c.mesh_instance.visible:
+			w_visible_meshes += 1
+	for key in w_rocks.chunks:
+		if (w_rocks.chunks[key] as Node3D).visible:
+			w_visible_meshes += count_meshes(w_rocks.chunks[key])
+	print("  world: chunks=%d trees=%d rocks=%d meshes_total=%d meshes_visible_at_spawn~%d shapes=%d" % [w_t.chunks.size(), w_veg.trees.size() + 1, w_rocks.rocks.size() + 1, w_total_meshes, w_visible_meshes, w_total_shapes])
+	check(w_total_shapes < 4000, "world 6: collision shapes stay in a phone budget for the whole island (%d shapes)" % w_total_shapes)
+	check(w_visible_meshes < w_total_meshes * 0.75, "world 6: most world meshes are not drawn at once (about %d of %d meshes near the player at spawn)" % [w_visible_meshes, w_total_meshes])
+
+	# --- world 7: temporary FAST travel button ---
+	var w_touch := TouchControls.new()
+	root.add_child(w_touch)
+	w_touch.position = Vector2.ZERO
+	w_touch.size = Vector2(1280.0, 720.0)
+	pin.bind_touch(w_touch)
+	await proc_frames(2)
+	var w_br := w_touch.button_radius()
+	check(w_touch.fast_center().distance_to(w_touch.interact_center()) >= w_br * 2.5 and w_touch.fast_center().distance_to(w_touch.jump_center()) >= w_br * 2.5 and w_touch.fast_center().distance_to(w_touch.run_center()) >= w_br * 2.5 and w_touch.fast_center().distance_to(w_touch.stick_home()) > w_br * 3.0, "world 7: FAST button does not overlap the joystick, RUN, JUMP or USE")
+	check(not w_touch.fast_held and not pin.fast_wanted(), "world 7: FAST is off by default")
+	player.teleport(world.get_spawn_position())
+	rig.yaw = PI
+	await frames(35)
+	rig.yaw = PI
+	Input.action_press("move_forward")
+	await frames(40)
+	near(player.horizontal_speed, player.walk_speed, 0.25, "world 7: normal walk speed is unchanged before FAST (%.2f m/s)" % player.walk_speed)
+	var w_ft := InputEventScreenTouch.new()
+	w_ft.index = 41
+	w_ft.position = w_touch.fast_center()
+	w_ft.pressed = true
+	root.push_input(w_ft, true)
+	await proc_frames(2)
+	check(w_touch.fast_held and pin.fast_wanted(), "world 7: holding the FAST button turns fast travel on")
+	await frames(45)
+	var w_fast_walk := player.horizontal_speed
+	check(w_fast_walk > player.walk_speed * 4.0 and w_fast_walk <= player.walk_speed * player.fast_speed_multiplier + 0.5, "world 7: FAST makes walking much faster while held (%.1f m/s vs %.1f m/s)" % [w_fast_walk, player.walk_speed])
+	var w_ft_up := InputEventScreenTouch.new()
+	w_ft_up.index = 41
+	w_ft_up.position = w_touch.fast_center()
+	w_ft_up.pressed = false
+	root.push_input(w_ft_up, true)
+	await frames(3)
+	check(not w_touch.fast_held and player.horizontal_speed <= player.walk_speed + 0.3, "world 7: releasing FAST restores the normal walk speed at once (%.2f m/s)" % player.horizontal_speed)
+	Input.action_release("move_forward")
+	await frames(30)
+	# RUN + FAST on the empty flat tower pad (long clear run); release restores normal run speed
+	Input.action_release("run")
+	player.teleport(Vector3(0.0, w_t.pad_height("tower") + 0.1, 30.0))
+	rig.yaw = PI
+	await frames(30)
+	rig.yaw = PI
+	Input.action_press("move_forward")
+	Input.action_press("run")
+	var w_ft2 := InputEventScreenTouch.new()
+	w_ft2.index = 42
+	w_ft2.position = w_touch.fast_center()
+	w_ft2.pressed = true
+	root.push_input(w_ft2, true)
+	await proc_frames(2)
+	await frames(75)
+	var w_fast_run := player.horizontal_speed
+	check(w_fast_run > player.run_speed * 4.0, "world 7: FAST with RUN is far faster than normal running (%.1f m/s vs %.1f m/s)" % [w_fast_run, player.run_speed])
+	var w_ft2_up := InputEventScreenTouch.new()
+	w_ft2_up.index = 42
+	w_ft2_up.position = w_touch.fast_center()
+	w_ft2_up.pressed = false
+	root.push_input(w_ft2_up, true)
+	await frames(3)
+	check(player.horizontal_speed <= player.run_speed + 0.3, "world 7: releasing FAST restores the normal run speed (%.2f m/s)" % player.horizontal_speed)
+	Input.action_release("move_forward")
+	Input.action_release("run")
+	await frames(30)
+	# jumping still works while FAST is held, and normal speeds are not changed
+	player.teleport(world.get_spawn_position())
+	rig.yaw = 0.0
+	await frames(35)
+	var w_ft3 := InputEventScreenTouch.new()
+	w_ft3.index = 43
+	w_ft3.position = w_touch.fast_center()
+	w_ft3.pressed = true
+	root.push_input(w_ft3, true)
+	await proc_frames(2)
+	player.queue_jump()
+	await frames(12)
+	check(player.state == &"air", "world 7: jumping still works while FAST is held")
+	await frames(100)
+	check(player.is_on_floor() and player.state == &"idle", "world 7: player lands normally with FAST held")
+	var w_ft3_up := InputEventScreenTouch.new()
+	w_ft3_up.index = 43
+	w_ft3_up.position = w_touch.fast_center()
+	w_ft3_up.pressed = false
+	root.push_input(w_ft3_up, true)
+	await proc_frames(2)
+	near(player.walk_speed, 2.2, 0.001, "world 7: normal walk speed is not changed permanently")
+	near(player.run_speed, 6.5, 0.001, "world 7: normal run speed is not changed permanently")
+	# clean up the temporary touch layer and leave the game in normal third person
+	pin.touch = null
+	root.remove_child(w_touch)
+	w_touch.free()
 	rig.set_mode(CameraRig.Mode.THIRD)
 	rig.yaw = 0.0
 	rig.pitch = -0.32

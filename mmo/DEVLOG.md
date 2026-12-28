@@ -581,3 +581,110 @@ web-research only (no file or shell tools), so all work was done directly.
 - No individual-step stair walking (the user asked to keep it as a smooth ramp for now).
 - Villager walker still does not climb stairs; no villager lives in house_6.
 - Camera modes are not saved between sessions (not requested).
+
+## Milestone 3.0 (World_Prototype_001): huge island world, independent vegetation, FAST travel
+
+Scope from the user: first large-scale world environment. Huge island surrounded by water,
+simple brown terrain, empty black central tower placeholder, 2-3 future settlement sites,
+independent reusable tree and rock objects, system separation, phone performance
+techniques, temporary FAST hold button, preserve all earlier systems. Nothing else was
+added (no villages/houses/NPCs/tower/harvesting/fire/economy/combat). Swarm helpers are
+web-research only here (no file or shell tools), so all work was done directly.
+
+### What changed
+
+- `scripts/world/world_layout.gd` (new): one shared plan of the island: 1600 m square,
+  200 cells (8 m), 20 cells per chunk (10 x 10 chunks of 160 m), sea level 0, water depth
+  9 m, island full radius 560 m, sea radius 690 m, coast noise 45 m, warp 55 m, central
+  tower circle (0, 0) radius 60 m (pad 66 + blend 30, clear 72), existing village site
+  (-360, 300), three future sites with 44 m flat radius, 26 m blend and 60 m reserve:
+  North Field (320, -340), East Field (280, 380), West Field (-260, -410).
+- `scripts/world/terrain.gd` (rewritten) + `scripts/world/terrain_chunk.gd` (new):
+  Terrain is now a Node3D holding 100 `TerrainChunk` StaticBody3D bodies, each with its own
+  21 x 21 vertex mesh and trimesh shape (cells 20 x 20). Heights: domain-warped organic
+  island mask, rolling hills, flat basins (`_flats`), highland ridges (`_region`,
+  `_ridges`), terrace shelves with cliffs, two detail noises; pads flatten the village,
+  tower and three site areas to natural pad heights. Colours: basic brown only
+  (`COLOR_BROWN`, `COLOR_BROWN_LIGHT`, `COLOR_BROWN_DARK`, `COLOR_CLIFF`) plus the existing
+  village dirt; no grass textures. Chunks are hidden by distance from the camera
+  (check every 0.25 s, camera far + margin). `height_at`, `slope_at`, `dirt_at`,
+  `ground_color`, `spawn_position`, `spawn_point_xz` keep their old names.
+- `scripts/world/water.gd` (new, `WorldWater`): separate transparent water plane
+  (3600 m square) at sea level, no collision. `world.water` still points at the mesh.
+- `scripts/world/world_sites.gd` (new, `WorldSites`): builds the empty unshaded near-black
+  disc at the map centre (CylinderMesh radius 60 m, 4 cm thin, on the flat pad) and the
+  empty settlement site marker nodes; `is_reserved()` keeps vegetation and rocks out.
+- `scripts/world/vegetation/tree_object.gd` + `scenes/vegetation/tree.tscn` (new):
+  reusable independent tree (pine / broadleaf / tall pine), own trunk collision, own
+  transform, near meshes + `FarLOD` (5-sided, no shadow) with visibility ranges, group
+  `vegetation`, plain `resource_yields`, `move_to()`, `remove_object()`.
+- `scripts/world/vegetation/vegetation_system.gd` (new): deterministic placement of 1200
+  trees using forest density noise, min gap 4.2 m; avoids sea, steep slopes, village
+  clearing (42 m), tower clear radius and settlement reserves. Trees live in per-chunk
+  container nodes (hidden beyond 150 m); no per-frame code on trees.
+- `scripts/world/environment_objects/rock_object.gd` + `scenes/vegetation/rock.tscn`
+  (new): reusable independent rock, convex-hull collision from the visible shape, near
+  mesh + `FarLOD`, group `environment_objects`, `resource_yields`, `move_to()`,
+  `remove_object()`.
+- `scripts/world/environment_objects/environment_object_system.gd` (new): 420 rocks,
+  min gap 3.4 m, more on slopes/highlands; same chunk containers and visibility rules.
+- `scripts/world/world.gd`: builds Terrain, WorldWater, WorldSites, VegetationSystem,
+  EnvironmentObjectSystem and the unchanged Village; `prop_scatter.gd` removed.
+- `scripts/player/player.gd`: temporary FAST helper (`fast_test_enabled`, default true;
+  `fast_speed_multiplier` 8.0). Top speed is multiplied only while FAST is held; releasing
+  on the ground clamps back to the normal speed at once. Walk 2.2 / run 6.5 / air 1.6 and
+  4.0 / jump / gravity are unchanged.
+- `scripts/ui/touch_controls.gd`: new hold button `FAST` above USE (`fast_center()`,
+  `fast_held`), green while held; no overlap with stick, RUN, JUMP, USE, 3P/1P, LOCK or
+  SETTINGS at 1280x720, 720x1280, 800x480 and 2400x1080.
+- `scripts/core/player_input.gd`: `fast_wanted()` (touch `fast_held` or hold X on PC).
+- `scripts/core/game.gd`: hint text lists FAST / X.
+- `tests/test_foundation.gd`: updated world checks to the new island, village-centred
+  uneven-terrain grids, terrain chunk RIDs in rays, village-only budget check, FAST in the
+  touch layout check; new section N (world 1-7) with 61 new checks: island size/sea/
+  landmass/elevation/slope mix/brown colour, tower circle position/size/black/level/
+  empty/nothing solid, three sites flat/dry/empty/separated (>550 m), existing village
+  kept, 1200 trees + 420 rocks (2 added in probes, removed again) as independent bodies
+  with collision and far LOD, move/remove/replace single tree and rock leave terrain
+  unchanged, system separation, chunk visibility hiding, mesh/shape budget print, FAST
+  button label/off state/walk 8x/run 8x/release restore/jump still works/normal speeds
+  unchanged. Result: **410 passed, 0 failed**, exit 0.
+  Report: village meshes=1482 shapes=334; world chunks=100 trees=1200 rocks=420
+  meshes_total=7713 meshes_visible_at_spawn~2269 shapes=2052.
+- `tools/render_map.gd`: updated for the new world (draws tower black circle, settlement
+  rings, trees and rocks from their systems). New `tools/make_world_preview.py` builds
+  `docs/world_prototype_preview.png` (map + labels + distances + legend, drawn from real
+  world data, not a screenshot). `docs/world_map_preview.png` re-rendered.
+
+### Checks run
+
+- `--import`: exit 0.
+- `tests/test_foundation.gd --fixed-fps 60`: 410 passed, 0 failed, exit 0.
+- World probe (deleted): build 1.6 s in headless GDScript for 100 chunks + 1200 trees +
+  420 rocks; coast radius 580-670 m in 8 directions; 2175 of 3600 samples dry; dry slope
+  samples flat=390, hills=788, steep=275; heights -9 .. 42.5 m; water surrounds = true;
+  pads: village 3.5 m, tower 6.0 m, sites 5.2-8.2 m.
+- Smoke run `--headless --fixed-fps 60 --quit-after 240`: exit 0, `ISEKAI_READY
+  spawn=(-360.0, 3.55, 300.0)`, no script errors (local test user data with old patch v8
+  cleared first; that old patch would override scripts).
+- Patch v9 built with `tools/make_mmo_patch.sh 9`: 284240 bytes, sha256
+  607e264eb54b185e2cd6de2e18bfe2e341a197cbcad58de7fb35747e237fe5b4; `version.json` v9.
+  `export_presets.cfg` restored after the build (not in the repo or zip).
+
+### Not verified / known issues
+
+- No GPU, display or Android phone here: the brown island look, the black circle, the
+  settlement clearings, the forests, LOD popping, chunk hiding, draw-call cost and phone
+  FPS have NOT been seen or measured on a device. Only headless checks, probes and the
+  drawn CPU map were made. Draw-call estimates are node counts, not real GPU frames.
+- Draw calls were not measured. All trees/rocks share a few materials, but each tree has
+  its own small mesh resources (build time and memory are fine in headless; phone memory
+  was not measured).
+- No simple collision LOD: every tree trunk and rock hull keeps its collision shape even
+  when hidden in the distance (2052 shapes total). Hidden far chunks keep collision.
+- Trees/rocks avoid the settlement sites and the tower circle, so those areas are empty
+  clearings; no paths, bridges or roads lead to the future sites yet.
+- Villages beyond the existing one are not built (by scope). No harvesting, cutting,
+  burning, regrowth, tower, NPC, hunger, economy or combat was added.
+- Player can walk into the sea and along the sea bed; there is no swim system. Deep water
+  is 9 m below sea level.

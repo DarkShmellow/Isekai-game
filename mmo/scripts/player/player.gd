@@ -21,6 +21,13 @@ signal landed
 @export var air_deceleration := 7.0		# air: momentum drops when the stick is released (still softer than ground)
 @export var air_turn_speed := 4.0		# air: body turns toward a new direction slowly
 
+@export_group("Temporary testing helper")
+# FAST travel helper for crossing the huge island during tests. While the mobile FAST
+# button (or the X key) is held, top speed is multiplied by fast_speed_multiplier.
+# Not a gameplay ability: set fast_test_enabled = false to disable it.
+@export var fast_test_enabled := true
+@export var fast_speed_multiplier := 8.0
+
 @export_group("Vertical")
 @export var jump_height := 1.5		# meters
 @export var gravity := 22.0
@@ -41,6 +48,7 @@ var horizontal_speed := 0.0
 var state: StringName = &"idle"		# idle | walk | run | air
 
 var _jump_buffer := 0.0
+var _fast_active := false
 
 func _ready() -> void:
 	if camera_rig == null:
@@ -81,9 +89,19 @@ func _physics_process(delta: float) -> void:
 	# In the air the top speed is lower (air_walk_speed / air_run_speed), so holding a
 	# direction in the air never gives full ground speed. Ground speeds are unchanged.
 	var want_run := run_intent and moving
-	var max_speed := run_speed if want_run else walk_speed
+	var normal_speed := run_speed if want_run else walk_speed
 	if not on_floor:
-		max_speed = air_run_speed if want_run else air_walk_speed
+		normal_speed = air_run_speed if want_run else air_walk_speed
+	# Temporary FAST helper: multiplies the top speed only while it is held.
+	# Normal walk (2.2), run (6.5), air speeds, jumping and gravity are unchanged.
+	var fast := false
+	if input != null and fast_test_enabled:
+		fast = input.fast_wanted() and moving
+	var max_speed := normal_speed
+	if fast:
+		max_speed *= fast_speed_multiplier
+	var was_fast := _fast_active
+	_fast_active = fast
 
 	# Horizontal motion: accelerate toward the wish velocity, or slow down when idle.
 	# Ground and air use separate rates. In the air the rate is low, so the player can
@@ -94,6 +112,9 @@ func _physics_process(delta: float) -> void:
 	if not moving:
 		rate = deceleration if on_floor else air_deceleration
 	horiz = horiz.move_toward(wish * max_speed, rate * delta)
+	# Letting go of FAST on the ground restores the normal top speed at once.
+	if was_fast and not fast and on_floor:
+		horiz = horiz.limit_length(normal_speed)
 	velocity.x = horiz.x
 	velocity.z = horiz.z
 

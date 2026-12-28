@@ -1,9 +1,9 @@
 {
-  "version": 8,
-  "date": "2026-12-27",
-  "commit": "Village_Update_008",
-  "note": "Village Update 008: first-person camera and mobile Shift Lock camera with smooth switches and two new top-right touch buttons (3P/1P and LOCK), fixed the two-storey house back door that spun 360 degrees (now turns the short way 100 degrees), and the staircase is now an independent reusable scene with its own collision, same look and placement.",
-  "pck": "updates/v8.pck",
-  "pck_sha256": "4279ebeb8d1d11a59d0236793be464a5c5f645bbfe0ed202364e658f8c139d7a",
-  "pck_size": 258168
+  "version": 9,
+  "date": "2026-12-28",
+  "commit": "World_Prototype_001",
+  "note": "World Prototype 001: huge brown island (1600 m x 1600 m) built from 100 terrain chunks, water all around, an empty black central tower circle (radius 60 m) at the map centre, three empty future village sites, 1200 independent tree objects and 420 independent rock objects with far LOD and distance visibility, and a temporary FAST hold button for fast travel.",
+  "pck": "updates/v9.pck",
+  "pck_sha256": "607e264eb54b185e2cd6de2e18bfe2e341a197cbcad58de7fb35747e237fe5b4",
+  "pck_size": 284240
 }

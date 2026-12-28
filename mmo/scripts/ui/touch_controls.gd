@@ -5,6 +5,7 @@ extends Control
 #   JUMP button = jump     RUN button = toggle walk / run     USE button = door / use
 #   top-right 3P/1P button = switch third-person / first-person camera
 #   top-right LOCK button  = Shift Lock camera on / off (amber when on)
+#   FAST button (above USE) = hold to travel fast across the big island (testing helper)
 # Every finger (touch index) is tracked on its own, so several fingers work together.
 
 signal look(delta: Vector2)
@@ -21,6 +22,7 @@ var interact_active := false	# true when a door or other usable thing is in reac
 var blocked := false			# true while the settings menu is open
 var view_on := false			# first-person camera is on (shown on the 3P/1P button)
 var lock_on := false			# Shift Lock is on (amber button + text)
+var fast_held := false			# temporary FAST testing button is held down
 
 var _stick_touch := -1
 var _look_touch := -1
@@ -29,6 +31,7 @@ var _run_touch := -1
 var _interact_touch := -1
 var _view_touch := -1
 var _lock_touch := -1
+var _fast_touch := -1
 var _look_last := Vector2.ZERO
 
 func _ready() -> void:
@@ -65,6 +68,11 @@ func lock_center() -> Vector2:
 	var r := button_radius()
 	return view_center() + Vector2(-r * 2.6, 0.0)
 
+# Temporary FAST testing button: above USE, clear of every other control.
+func fast_center() -> Vector2:
+	var r := button_radius()
+	return interact_center() + Vector2(0.0, -r * 2.8)
+
 # Called by Game: shows the current camera mode on the buttons and the mode text.
 func set_camera_state(first_person: bool, shift_lock: bool) -> void:
 	if view_on == first_person and lock_on == shift_lock:
@@ -86,6 +94,8 @@ func set_blocked(want: bool) -> void:
 		_interact_touch = -1
 		_view_touch = -1
 		_lock_touch = -1
+		_fast_touch = -1
+		fast_held = false
 		move = Vector2.ZERO
 		queue_redraw()
 
@@ -114,7 +124,7 @@ func _input(event: InputEvent) -> void:
 
 func _press(index: int, pos: Vector2) -> void:
 	if _stick_touch == index or _look_touch == index or _jump_touch == index or _run_touch == index \
-			or _interact_touch == index or _view_touch == index or _lock_touch == index:
+			or _interact_touch == index or _view_touch == index or _lock_touch == index or _fast_touch == index:
 		return
 	if _stick_touch < 0 and pos.distance_to(stick_home()) <= stick_radius() * 1.5:
 		# the stick stays with the first finger that grabbed it
@@ -131,6 +141,10 @@ func _press(index: int, pos: Vector2) -> void:
 	elif pos.distance_to(interact_center()) <= button_radius() * 1.25:
 		_interact_touch = index
 		interact.emit()
+		queue_redraw()
+	elif pos.distance_to(fast_center()) <= button_radius() * 1.25:
+		_fast_touch = index
+		fast_held = true
 		queue_redraw()
 	elif pos.distance_to(view_center()) <= button_radius() * 1.25:
 		_view_touch = index
@@ -182,6 +196,10 @@ func _release(index: int) -> void:
 	elif index == _lock_touch:
 		_lock_touch = -1
 		queue_redraw()
+	elif index == _fast_touch:
+		_fast_touch = -1
+		fast_held = false
+		queue_redraw()
 	if get_viewport() != null:
 		get_viewport().set_input_as_handled()
 
@@ -230,6 +248,13 @@ func _draw() -> void:
 	draw_circle(uc, br, use_col)
 	draw_arc(uc, br, 0.0, TAU, 40, Color(1, 1, 1, (0.65 if interact_active else 0.4) * dim), 3.0, true)
 	_draw_label(font, "USE", uc, 20, dim)
+	# temporary FAST testing button (above USE): green while held
+	var fc := fast_center()
+	var fast_col := Color(0.35, 0.85, 0.45, 0.62) if fast_held else Color(1, 1, 1, (0.32 if _fast_touch >= 0 else 0.18))
+	fast_col.a *= dim
+	draw_circle(fc, br, fast_col)
+	draw_arc(fc, br, 0.0, TAU, 40, Color(1, 1, 1, 0.65 * dim), 3.0, true)
+	_draw_label(font, "FAST", fc, 18, dim)
 	# camera view button (top-right): blue and "1P" in first person, dim "3P" in third person
 	var vc := view_center()
 	var view_col := Color(0.30, 0.60, 0.95, 0.62) if view_on else Color(1, 1, 1, (0.30 if _view_touch >= 0 else 0.18))

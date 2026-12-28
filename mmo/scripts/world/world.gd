@@ -1,20 +1,30 @@
 class_name World
 extends Node3D
-# The playable world: sky, sun, terrain island, water, scattered woodland and the village.
+# The playable world (World Prototype 001): a huge island surrounded by water, with
+# separate systems that never merge into each other:
+#   Terrain      - chunked brown island ground (scripts/world/terrain.gd)
+#   WorldWater   - water plane around the island (scripts/world/water.gd)
+#   WorldSites   - central black tower placeholder + future settlement sites (world_sites.gd)
+#   VegetationSystem - independent tree objects (scripts/world/vegetation/)
+#   EnvironmentObjectSystem - independent rock objects (scripts/world/environment_objects/)
+#   Village      - the existing village prototype, unchanged, at WorldLayout.VILLAGE_SITE
 # Everything is deterministic for a given world_seed, so the same seed gives the same map.
 
 @export var world_seed := 20261225
-@export var terrain_size := 256.0
-@export var terrain_cells := 128
-@export var tree_count := 120
-@export var rock_count := 55
+@export var terrain_size := WorldLayout.WORLD_SIZE
+@export var terrain_cells := WorldLayout.TERRAIN_CELLS
+@export var tree_count := 1200
+@export var rock_count := 420
 
-const WATER_LEVEL := 0.0
+const WATER_LEVEL := WorldLayout.SEA_LEVEL
 
 var terrain: Terrain
-var props: PropScatter
-var village: Village
+var water_system: WorldWater
 var water: MeshInstance3D
+var sites: WorldSites
+var vegetation: VegetationSystem
+var env_objects: EnvironmentObjectSystem
+var village: Village
 var sun: DirectionalLight3D
 var world_environment: WorldEnvironment
 var kill_y := -25.0		# players below this height go back to the spawn point
@@ -23,7 +33,9 @@ func _ready() -> void:
 	_build_sky_and_sun()
 	_build_terrain()
 	_build_water()
-	_build_props()
+	_build_sites()
+	_build_vegetation()
+	_build_environment_objects()
 	_build_village()
 
 func get_spawn_position() -> Vector3:
@@ -75,33 +87,32 @@ func _build_terrain() -> void:
 	terrain.cells = terrain_cells
 	terrain.noise_seed = world_seed
 	terrain.sea_level = WATER_LEVEL
-	terrain.collision_layer = 1
-	terrain.collision_mask = 0
 	add_child(terrain)
 
 func _build_water() -> void:
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(terrain_size * 2.2, terrain_size * 2.2)
-	water = MeshInstance3D.new()
-	water.name = "Water"
-	water.mesh = plane
-	water.position.y = WATER_LEVEL
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.13, 0.44, 0.66, 0.78)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.roughness = 0.08
-	mat.metallic = 0.15
-	mat.metallic_specular = 0.6
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	water.material_override = mat
-	add_child(water)
+	water_system = WorldWater.new()
+	water_system.name = "WaterSystem"
+	add_child(water_system)
+	water_system.build(terrain_size * 2.25, WATER_LEVEL)
+	water = water_system.mesh_instance
 
-func _build_props() -> void:
-	props = PropScatter.new()
-	props.name = "Props"
-	add_child(props)
-	props.scatter(terrain, tree_count, rock_count, world_seed + 7, VillageLayout.CLEAR_RADIUS)
+func _build_sites() -> void:
+	sites = WorldSites.new()
+	sites.name = "WorldSites"
+	add_child(sites)
+	sites.build(terrain)
+
+func _build_vegetation() -> void:
+	vegetation = VegetationSystem.new()
+	vegetation.name = "Vegetation"
+	add_child(vegetation)
+	vegetation.build(terrain, sites, world_seed + 7, tree_count)
+
+func _build_environment_objects() -> void:
+	env_objects = EnvironmentObjectSystem.new()
+	env_objects.name = "EnvironmentObjects"
+	add_child(env_objects)
+	env_objects.build(terrain, sites, world_seed + 29, rock_count)
 
 func _build_village() -> void:
 	village = Village.new()
