@@ -688,3 +688,89 @@ web-research only here (no file or shell tools), so all work was done directly.
   burning, regrowth, tower, NPC, hunger, economy or combat was added.
 - Player can walk into the sea and along the sea bed; there is no swim system. Deep water
   is 9 m below sea level.
+
+## World_Prototype_002 (update 10) — the great island expansion
+
+### What changed
+
+- `scripts/world/world_layout.gd` (rewritten): world 6400 m x 6400 m, 640 terrain cells
+  (10 m), 40 cells per chunk (16 x 16 = 256 chunks of 400 m), island base radius 2300 m
+  with 260 m coast variation, 90 m detail and 180 m warp. Tower: radius 100 m, pad 106 m,
+  blend 44 m, clear 112 m. Sites: 19 total (3 original kept, 16 new), flat 66 m, blend
+  40 m, reserve 104 m. Great Forest: centre (1150, 1150), radius 840 m, wobble 210 m,
+  feather 190 m, two path polylines. 5 streams with sources, guides and widths.
+- `scripts/world/terrain.gd` (rewritten): heightfield on a 641 x 641 grid with bilinear
+  `height_at`; organic height formula (warped hills, curved ridged mountain belts in
+  N/NW/W/NE, valleys, plateaus, rolling local hills, cliff coast mask); slope limiter
+  (0.36 per axis, 24 passes, cliff cells kept); streams routed downhill with Dijkstra
+  cost-to-sea on a 160 x 160 flow grid, smoothed and resampled every 6 m; channel and
+  bank carving; flat pads for village, tower and 19 sites; grass/soil/rock vertex
+  colours (`ground_color`) with new tileable detail texture `Assets/terrain/ground_detail.png`
+  (UV = world / 14 m); keeps `height_at`, `slope_at`, `dirt_at`, `ground_color`.
+- `scripts/world/streams.gd` (new, `WorldStreams`): water ribbon meshes along each
+  stream (half width = water width + 3.5 m bank), blue water material, white foam
+  quads on drops (83 waterfall sections); `waterfall_count` and `streams`.
+- `scripts/world/world_sites.gd`: tower radius 100 m, 19 site records, `is_reserved()`.
+- `scripts/world/world.gd`: builds streams, 5200 trees, 1100 rocks; keeps village.
+- `Assets/nature_trees/` (new): 12 models from the existing Quaternius Stylized Nature
+  MegaKit (CC0) already in the old project (`godot/Assets/Quaternius/...`) with their
+  `.bin` and textures (downscaled to 512), plus the license file.
+- `scripts/world/vegetation/tree_object.gd` + `vegetation_system.gd`: trees use the
+  pack meshes and materials with a shared mesh cache; near mesh to 48 m, cone `FarLOD`
+  (no shadow) after that to 280 m; trunk `CylinderShape3D`; `set_active()` turns
+  collision off for hidden chunks; 5200 trees, 1872 in the Great Forest (wobbly edge,
+  noise clearings, two tree-free paths), min gaps 3.0 / 3.8 m, stream distance >= 8 m.
+- `scripts/world/environment_objects/rock_object.gd` + `environment_object_system.gd`:
+  1100 rocks in 400 m chunks, `view_distance` 250 m, `set_active()` for hidden chunks.
+- `scripts/core/game_settings.gd`: render distance max 600 m; defaults 360 m (PC) and
+  200 m (phone) so distant mountains can be seen; settings tests updated to follow the
+  slider value instead of a fixed 70 m.
+- `tests/test_foundation.gd`: sections A and F updated for the new world; section N
+  rewritten for World Prototype 002 (world 1-9 + FAST): 6400 m terrain, 256 chunks,
+  coast, land/sea, heights, slopes/cliffs, ground colours, tower, 19 sites, village,
+  tree pack, Great Forest, streams/falls/foam, navigability BFS (reachable > 80 %,
+  all sites reachable, high ground reachable), object add/remove, chunk hiding,
+  performance, system separation, FAST. Uneven-terrain walk test now picks a clear
+  slope-crossing direction; hilly-spot grid still around the village.
+- `tools/render_map.gd`: new 800 px map of the 6400 m world; `tools/make_world_preview.py`
+  rewritten for 6400 m with all 19 site labels, coordinates, legend and stats;
+  `docs/world_map_preview.png` and `docs/world_prototype_preview.png` regenerated.
+- `tools/make_mmo_patch.sh`: exclude filter now `Assets/mazat/*,tests/*,tools/*,docs/*`
+  so `Assets/nature_trees` and `Assets/terrain` go into the patch.
+- `version.json` bumped to 10 (`World_Prototype_002`).
+
+### Numbers (from probes and tests)
+
+- Build about 18 s headless; 256 chunks; coast radius 2052-2508 m; heights -11 .. 118.9 m;
+  land about 39 % of the square. 19 sites, flat and dry; nearest site pair about 406 m;
+  closest site to the tower 466 m (North Field).
+- Trees 5200 (forest 1872), rocks 1100, streams 5 (lengths about 1.8-3.1 km each),
+  83 waterfall sections, all 5 mouths reach the sea. 11 steep non-cliff cells of 9826
+  samples at 40 m grid (all other steep cells are kept cliffs or pads/streams).
+- World prints: `chunks=256 trees=5200 forest=1872 rocks=1100 streams=5 falls=83
+  meshes_total=14341 meshes_visible_at_spawn~2106 shapes=6888 terrain_visible=4
+  tree_chunks_visible=7`.
+- `tests/test_foundation.gd --fixed-fps 60`: **433 passed, 0 failed**, exit 0.
+- Smoke run `--headless --fixed-fps 60 --quit-after 240`: exit 0,
+  `ISEKAI_READY spawn=(-360.0, 13.91436, 300.0)`, no script errors.
+- Patch v10 built with `tools/make_mmo_patch.sh 10` (see `version.json` for size/sha).
+
+### Not verified / known issues
+
+- No GPU, display or phone here: the terrain look, grass/snow/rock colours, tree pack
+  models, forest, streams and waterfalls, cliff coasts and distant views are NOT seen.
+  No real FPS was measured. In particular: waterfall meshes are a simple ribbon with
+  foam quads; they were checked by data and tests, not by eye. Some trees may float or
+  sink a little on steep ground (trunk is placed at ground height).
+- Collision LOD is only "hidden chunk -> collision off". All 5200 tree bodies and 1100
+  rock bodies stay in the scene tree with their shapes (6888 shapes total), though
+  shapes in hidden chunks are disabled from physics.
+- Tree and rock draw distances are fixed (280 m / 250 m), independent of the render
+  distance slider; terrain chunks follow the camera far plane.
+- The tower circle and 19 settlement sites are empty clearings; no roads or paths
+  connect the sites yet (only two paths inside the Great Forest).
+- Streams are surface ribbons with a carved bed; there is no swimming, wading, water
+  sound or fish. Waterfall drops are visual foam over steep stream steps.
+- Player can still walk into the sea; no swim system. Deep sea is 11 m below sea level.
+- No buildings, NPCs, gameplay or mechanics were added (per scope). The village is
+  unchanged, only its terrain height moved with the new terrain (spawn y 13.91 m).

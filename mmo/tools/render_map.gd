@@ -1,7 +1,7 @@
 extends SceneTree
-# Dev tool: saves a top-down preview image of the generated island.
+# Dev tool: saves a top-down preview image of the generated great island.
 # Run:  godot --headless --path . --script res://tools/render_map.gd -- [output.png] [half_size_m]
-# Default: res://docs/world_map_preview.png (whole island, 1600 m square).
+# Default: res://docs/world_map_preview.png (whole island, 6400 m square).
 # With half_size_m (for example 42): a zoomed picture around the village center.
 # This draws with Image (CPU), so it works headless without a GPU.
 
@@ -22,9 +22,9 @@ func _initialize() -> void:
 		half_span = float(args[1])
 		center = Vector2(world.village.position.x, world.village.position.z)
 
-	var img_size := 640
+	var img_size := 800
 	var cell := (half_span * 2.0) / float(img_size - 1)
-	var ppm := float(img_size) / (half_span * 2.0)	# pixels per metre
+	var ppm := float(img_size) / (half_span * 2.0)
 	var img := Image.create(img_size, img_size, false, Image.FORMAT_RGB8)
 	var light := Vector3(-0.45, 0.75, 0.48).normalized()
 
@@ -38,27 +38,36 @@ func _initialize() -> void:
 				var d := clampf((t.sea_level - h) / Terrain.DEPTH_UNDER_WATER, 0.0, 1.0)
 				color = Color(0.42, 0.68, 0.80).lerp(Color(0.05, 0.22, 0.48), d)
 			else:
-				var nx := t.height_at(x - 0.75, z) - t.height_at(x + 0.75, z)
-				var nz := t.height_at(x, z - 0.75) - t.height_at(x, z + 0.75)
-				var n := Vector3(nx, 1.5, nz).normalized()
+				var nx := t.height_at(x - 2.0, z) - t.height_at(x + 2.0, z)
+				var nz := t.height_at(x, z - 2.0) - t.height_at(x, z + 2.0)
+				var n := Vector3(nx, 4.0, nz).normalized()
 				color = t.ground_color(x, z, h, n.y)
-				var shade := n.dot(light) * 0.55 + 0.45
+				var shade := clampf(n.dot(light) * 0.75 + 0.35, 0.35, 1.15)
 				color = Color(color.r * shade, color.g * shade, color.b * shade)
 			img.set_pixel(px, py, color)
+
+	# streams (blue water ribbons)
+	for s in t.stream_samples:
+		var sm: PackedVector3Array = s["samples"]
+		var w := maxi(1, int(round(float(s["width"]) * ppm)))
+		for i in sm.size():
+			_mark(img, img_size, center, half_span, cell, sm[i], Color(0.22, 0.56, 0.85), w)
+	# Great Forest boundary hint (dotted dark green ring, irregular)
+	if not zoomed:
+		_forest_outline(img, img_size, center, half_span, cell, t)
+	# trees: drawn as small dark green dots (forests look dense)
+	for tree in world.vegetation.trees:
+		_mark(img, img_size, center, half_span, cell, tree.position, Color(0.08, 0.24, 0.10), 0 if zoomed else 1)
+	for rock in world.env_objects.rocks:
+		_mark(img, img_size, center, half_span, cell, rock.position, Color(0.32, 0.32, 0.34), 0)
 
 	# reserved sites: central black tower circle and the future settlement rings
 	if not zoomed:
 		_disc(img, img_size, center, half_span, cell, WorldLayout.TOWER_CENTER, WorldLayout.TOWER_RADIUS, Color(0.02, 0.02, 0.025))
 		for s in WorldLayout.SITES:
-			_ring(img, img_size, center, half_span, cell, s["pos"], float(s["flat_radius"]), Color(0.98, 0.86, 0.25))
-			_ring(img, img_size, center, half_span, cell, s["pos"], float(s["reserve_radius"]), Color(0.75, 0.63, 0.15))
+			_ring(img, img_size, center, half_span, cell, s["pos"], WorldLayout.SITE_FLAT_RADIUS, Color(0.98, 0.86, 0.25))
+			_ring(img, img_size, center, half_span, cell, s["pos"], WorldLayout.SITE_RESERVE_RADIUS, Color(0.75, 0.63, 0.15))
 		_ring(img, img_size, center, half_span, cell, WorldLayout.VILLAGE_SITE, VillageLayout.CLEAR_RADIUS, Color(0.95, 0.95, 0.95))
-
-	# trees (dark green dots) and rocks (grey dots) from the separate systems
-	for tree in world.vegetation.trees:
-		_mark(img, img_size, center, half_span, cell, tree.position, Color(0.10, 0.30, 0.12), 1)
-	for rock in world.env_objects.rocks:
-		_mark(img, img_size, center, half_span, cell, rock.position, Color(0.30, 0.30, 0.32), 1)
 
 	# village objects: filled squares sized by kind (bigger when zoomed in)
 	if world.village != null:
@@ -81,7 +90,6 @@ func _initialize() -> void:
 			var rad2 := maxi(1, int(round(float(kind_m.get(kind, 0.5)) * ppm)))
 			if kind == "fence":
 				rad2 = 1
-			# farm: draw a thin border instead of a filled block so fields stay visible
 			if kind == "farm":
 				var fx0 := int(round((wx - 6.7 - center.x + half_span) / cell))
 				var fx1 := int(round((wx + 6.7 - center.x + half_span) / cell))
@@ -111,10 +119,22 @@ func _initialize() -> void:
 		_put(img, img_size, sx, sy + o, Color(0.1, 0.1, 0.1))
 
 	var err := img.save_png(out)
-	print("map saved: ", out, " err=", err, " trees=", world.tree_count, " rocks=", world.rock_count, " spawn=", sp, " half_span=", half_span)
+	print("map saved: ", out, " err=", err, " trees=", world.vegetation.trees.size(), " forest_trees=", world.vegetation.forest_tree_count, " rocks=", world.env_objects.rocks.size(), " streams=", world.streams.stream_count(), " falls=", world.streams.waterfall_count, " spawn=", sp, " half_span=", half_span)
 	root.remove_child(world)
 	world.free()
 	quit(0 if err == OK else 1)
+
+func _forest_outline(img: Image, n: int, center: Vector2, half_span: float, cell: float, t: Terrain) -> void:
+	# Soft dark outline where the Great Forest floor starts (uses the terrain colour mask).
+	for py in n:
+		var z := center.y - half_span + py * cell
+		for px in n:
+			if px % 2 != 0 or py % 2 != 0:
+				continue
+			var x := center.x - half_span + px * cell
+			var f := t.forest_amount(x, z)
+			if f > 0.48 and f < 0.58:
+				_put(img, n, px, py, Color(0.10, 0.26, 0.10))
 
 func _mark(img: Image, n: int, center: Vector2, half_span: float, cell: float, pos: Vector3, c: Color, rad: int) -> void:
 	var mx := int(round((pos.x - center.x + half_span) / cell))

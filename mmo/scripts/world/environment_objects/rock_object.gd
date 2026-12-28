@@ -81,6 +81,10 @@ func build() -> void:
 	col.shape = hull
 	add_child(col)
 
+# Far rocks (hidden chunks) turn their collision off so physics stays light.
+func set_active(active: bool) -> void:
+	collision_layer = 1 if active else 0
+
 # Move the whole rock to another place (transform stays independent from the terrain).
 func move_to(world_pos: Vector3, yaw := 0.0) -> void:
 	global_position = world_pos

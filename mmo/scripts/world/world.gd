@@ -1,11 +1,12 @@
 class_name World
 extends Node3D
-# The playable world (World Prototype 001): a huge island surrounded by water, with
-# separate systems that never merge into each other:
-#   Terrain      - chunked brown island ground (scripts/world/terrain.gd)
-#   WorldWater   - water plane around the island (scripts/world/water.gd)
+# The playable world (World Prototype 002): a great island of 6.4 km surrounded by water,
+# with separate systems that never merge into each other:
+#   Terrain      - chunked organic island ground with grass/rock materials (terrain.gd)
+#   WorldWater   - ocean water plane around the island (water.gd)
+#   WorldStreams - stream water ribbons along the carved waterways (streams.gd)
 #   WorldSites   - central black tower placeholder + future settlement sites (world_sites.gd)
-#   VegetationSystem - independent tree objects (scripts/world/vegetation/)
+#   VegetationSystem - independent tree objects using the tree asset pack
 #   EnvironmentObjectSystem - independent rock objects (scripts/world/environment_objects/)
 #   Village      - the existing village prototype, unchanged, at WorldLayout.VILLAGE_SITE
 # Everything is deterministic for a given world_seed, so the same seed gives the same map.
@@ -13,14 +14,15 @@ extends Node3D
 @export var world_seed := 20261225
 @export var terrain_size := WorldLayout.WORLD_SIZE
 @export var terrain_cells := WorldLayout.TERRAIN_CELLS
-@export var tree_count := 1200
-@export var rock_count := 420
+@export var tree_count := 5200
+@export var rock_count := 1100
 
 const WATER_LEVEL := WorldLayout.SEA_LEVEL
 
 var terrain: Terrain
 var water_system: WorldWater
 var water: MeshInstance3D
+var streams: WorldStreams
 var sites: WorldSites
 var vegetation: VegetationSystem
 var env_objects: EnvironmentObjectSystem
@@ -33,6 +35,7 @@ func _ready() -> void:
 	_build_sky_and_sun()
 	_build_terrain()
 	_build_water()
+	_build_streams()
 	_build_sites()
 	_build_vegetation()
 	_build_environment_objects()
@@ -93,8 +96,14 @@ func _build_water() -> void:
 	water_system = WorldWater.new()
 	water_system.name = "WaterSystem"
 	add_child(water_system)
-	water_system.build(terrain_size * 2.25, WATER_LEVEL)
+	water_system.build(terrain_size * WorldLayout.WATER_PLANE_MARGIN, WATER_LEVEL)
 	water = water_system.mesh_instance
+
+func _build_streams() -> void:
+	streams = WorldStreams.new()
+	streams.name = "Streams"
+	add_child(streams)
+	streams.build(terrain)
 
 func _build_sites() -> void:
 	sites = WorldSites.new()

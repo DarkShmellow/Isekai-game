@@ -1,31 +1,34 @@
 class_name EnvironmentObjectSystem
 extends Node3D
-# Environmental object system (rocks) for the huge island. It is separate from the
+# Environmental object system (rocks) for the great island. It is separate from the
 # terrain and from the vegetation (tree) system. Every rock is an independent
 # RockObject scene with its own transform and its own convex-hull collision, grouped in
 # chunk nodes so far chunks can be hidden. Near rocks use a detail mesh, far rocks use a
-# low-detail mesh (LOD), and rocks beyond view_distance are not drawn. Rocks never
-# process per frame. Later systems can remove, replace or harvest single rocks.
+# low-detail mesh (LOD), and rocks beyond view_distance are not drawn. Rocks in hidden
+# chunks switch their collision off. Rocks never process per frame. Later systems can
+# remove, replace or harvest single rocks.
 
 const ROCK_SCENE_PATH := "res://scenes/vegetation/rock.tscn"
 const ROCK_COLORS: Array[Color] = [
-	Color(0.50, 0.52, 0.54), Color(0.58, 0.57, 0.54), Color(0.44, 0.46, 0.49),
+	Color(0.48, 0.50, 0.52), Color(0.56, 0.55, 0.52), Color(0.42, 0.44, 0.47),
+	Color(0.50, 0.47, 0.42),
 ]
-const MIN_GAP := 3.4
-const MAX_TRIES := 70
+const MIN_GAP := 4.5
+const MAX_TRIES := 60
 
-@export var view_distance := 150.0
-@export var lod_distance := 45.0
+@export var view_distance := 250.0
+@export var lod_distance := 42.0
 
 var terrain: Terrain
 var sites: WorldSites
 var rocks: Array[RockObject] = []
 var chunks: Dictionary = {}
-var chunk_size := 160.0
-var half_size := 800.0
-var chunks_per_side := 10
+var chunk_size := 400.0
+var half_size := 3200.0
+var chunks_per_side := 16
 
 var _chunk_centers: Dictionary = {}
+var _chunk_on: Dictionary = {}
 var _vis_timer := 0.0
 
 func build(t: Terrain, s: WorldSites, rng_seed: int, count: int) -> void:
@@ -52,7 +55,7 @@ func build(t: Terrain, s: WorldSites, rng_seed: int, count: int) -> void:
 		var h := terrain.height_at(p.x, p.y)
 		var rock := scene.instantiate() as RockObject
 		rock.name = "Rock_%d" % made
-		rock.size_scale = rng.randf_range(0.55, 1.6)
+		rock.size_scale = rng.randf_range(0.55, 1.7)
 		rock.rock_color = ROCK_COLORS[rng.randi() % ROCK_COLORS.size()]
 		rock.lod_distance = lod_distance
 		rock.view_distance = view_distance
@@ -78,7 +81,14 @@ func update_visibility(cam_pos: Vector3) -> void:
 		var c: Node3D = chunks[key]
 		var ctr: Vector3 = _chunk_centers[key]
 		var d := Vector2(cam_pos.x - ctr.x, cam_pos.z - ctr.z).length()
-		c.visible = d <= view_distance + chunk_size * 0.75
+		var on := d <= view_distance + chunk_size * 0.75
+		if _chunk_on.get(key, true) == on and c.visible == on:
+			continue
+		c.visible = on
+		_chunk_on[key] = on
+		for ch in c.get_children():
+			if ch is RockObject:
+				(ch as RockObject).set_active(on)
 
 func _process(delta: float) -> void:
 	_vis_timer -= delta
@@ -94,7 +104,7 @@ func _update_visibility_now() -> void:
 
 func _random_island_point(rng: RandomNumberGenerator) -> Vector2:
 	var a := rng.randf() * TAU
-	var r := sqrt(rng.randf()) * (WorldLayout.ISLAND_FULL_RADIUS + 30.0)
+	var r := sqrt(rng.randf()) * (WorldLayout.ISLAND_BASE_RADIUS + 100.0)
 	return Vector2(cos(a), sin(a)) * r
 
 func _good_spot(p: Vector2, placed: PackedVector2Array, rng: RandomNumberGenerator) -> bool:
@@ -106,11 +116,13 @@ func _good_spot(p: Vector2, placed: PackedVector2Array, rng: RandomNumberGenerat
 	var h := terrain.height_at(p.x, p.y)
 	if h < terrain.sea_level + 1.2:
 		return false
+	if terrain.stream_distance(p.x, p.y) < 7.5:
+		return false
 	var slope := terrain.slope_at(p.x, p.y)
 	if slope > 0.9:
 		return false
-	# More rocks on slopes and high ground, fewer on flat lowland.
-	var accept := clampf(0.20 + slope * 0.9 + (0.30 if h > terrain.sea_level + 24.0 else 0.0), 0.08, 0.9)
+	# More rocks on slopes, high ground and cliffs, fewer on flat lowland.
+	var accept := clampf(0.16 + slope * 1.0 + (0.30 if h > terrain.sea_level + 30.0 else 0.0) + (0.25 if terrain.cliff_at(p.x, p.y) > 0.15 else 0.0), 0.06, 0.9)
 	if rng.randf() > accept:
 		return false
 	for q in placed:
@@ -127,5 +139,6 @@ func _chunk_for(x: float, z: float) -> Node3D:
 		node.name = "RockChunk_%d_%d" % [cx, cz]
 		add_child(node)
 		chunks[key] = node
+		_chunk_on[key] = true
 		_chunk_centers[key] = Vector3((cx + 0.5) * chunk_size - half_size, 0.0, (cz + 0.5) * chunk_size - half_size)
 	return chunks[key]

@@ -1,9 +1,9 @@
 {
-  "version": 9,
+  "version": 10,
   "date": "2026-12-28",
-  "commit": "World_Prototype_001",
-  "note": "World Prototype 001: huge brown island (1600 m x 1600 m) built from 100 terrain chunks, water all around, an empty black central tower circle (radius 60 m) at the map centre, three empty future village sites, 1200 independent tree objects and 420 independent rock objects with far LOD and distance visibility, and a temporary FAST hold button for fast travel.",
-  "pck": "updates/v9.pck",
-  "pck_sha256": "607e264eb54b185e2cd6de2e18bfe2e341a197cbcad58de7fb35747e237fe5b4",
-  "pck_size": 284240
+  "commit": "World_Prototype_002",
+  "note": "World Prototype 002: the great island expansion. World 6400 m x 6400 m (256 chunks) with an organic island, curved mountains, valleys, fields, plateaus and cliff coasts; grass, soil and rock ground materials with detail texture; empty flat tower area radius 100 m at (0, 0); 19 empty future settlement sites (reserved radius 104 m), original 3 kept; 5200 independent trees from the Quaternius Stylized Nature MegaKit with the huge Great Forest in the south-east; 1100 independent rocks; 5 streams with banks and small waterfalls; render distance up to 600 m.",
+  "pck": "updates/v10.pck",
+  "pck_sha256": "3dae4bf398ea03c5fba019bf23c55c5635e093255608e8484ee7b3a0974e3aba",
+  "pck_size": 4252624
 }

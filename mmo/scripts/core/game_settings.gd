@@ -27,7 +27,7 @@ const RENDER_SCALE_MIN := 0.5
 const RENDER_SCALE_MAX := 1.0
 const RENDER_SCALE_STEP := 0.1
 const RENDER_DISTANCE_MIN := 50.0
-const RENDER_DISTANCE_MAX := 220.0
+const RENDER_DISTANCE_MAX := 600.0
 const RENDER_DISTANCE_STEP := 10.0
 const FOG_BEGIN_FRACTION := 0.55	# fog starts at this part of the render distance
 const FOG_END_FRACTION := 0.98		# fog is full just before the far plane
@@ -36,8 +36,8 @@ const FOG_END_FRACTION := 0.98		# fog is full just before the far plane
 static func defaults() -> Dictionary:
 	var mobile := OS.has_feature("mobile")
 	if mobile:
-		return {"quality": 1, "render_scale": 0.85, "render_distance": 130.0}
-	return {"quality": 2, "render_scale": 1.0, "render_distance": 180.0}
+		return {"quality": 1, "render_scale": 0.85, "render_distance": 200.0}
+	return {"quality": 2, "render_scale": 1.0, "render_distance": 360.0}
 
 # Clamp to the allowed ranges and snap to the slider steps.
 static func sanitize(settings: Dictionary) -> Dictionary:

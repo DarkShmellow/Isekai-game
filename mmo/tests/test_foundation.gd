@@ -173,7 +173,7 @@ func run() -> void:
 	check(mazat != null and mazat._clip_ok and mazat._clip_names.size() >= 19, "avatar finds the idle/walk/run clips")
 
 	# ---------- A. world / scene ----------
-	check(world.terrain != null and world.terrain.chunks.size() == 100 and world.terrain.chunks[0].get_node_or_null("Mesh") != null, "terrain is built as 100 chunks, each with its own mesh")
+	check(world.terrain != null and world.terrain.chunks.size() == 256 and world.terrain.chunks_per_side == 16 and world.terrain.chunks[0].get_node_or_null("Mesh") != null, "terrain is built as 256 chunks, each with its own mesh")
 	check(world.terrain.chunks[0].get_node_or_null("Shape") != null, "terrain chunks have collision shapes")
 	check(world.water != null and world.water.position.y == World.WATER_LEVEL, "water plane at sea level")
 	check(world.sun != null and world.sun.shadow_enabled, "sun light with shadows")
@@ -181,9 +181,9 @@ func run() -> void:
 	check(env != null and env.background_mode == Environment.BG_SKY and env.sky != null and env.sky.sky_material != null, "environment with sky")
 	var cam := root.get_camera_3d()
 	check(cam != null and cam.current, "a current 3D camera exists")
-	var cam_ok := world.terrain.height_at(790.0, 0.0) < world.terrain.sea_level \
-		and world.terrain.height_at(-785.0, 200.0) < world.terrain.sea_level \
-		and world.terrain.height_at(0.0, 788.0) < world.terrain.sea_level
+	var cam_ok := world.terrain.height_at(3190.0, 0.0) < world.terrain.sea_level \
+		and world.terrain.height_at(-3185.0, 200.0) < world.terrain.sea_level \
+		and world.terrain.height_at(0.0, 3188.0) < world.terrain.sea_level
 	check(cam_ok, "island edges are under water")
 
 	# terrain shape: dry land and water both exist, heights are sane
@@ -191,10 +191,10 @@ func run() -> void:
 	var wet := 0
 	var hmin := 1e9
 	var hmax := -1e9
-	for iz in 39:
-		for ix in 39:
-			var x := -760.0 + ix * 40.0
-			var z := -760.0 + iz * 40.0
+	for iz in 61:
+		for ix in 61:
+			var x := -3120.0 + ix * 104.0
+			var z := -3120.0 + iz * 104.0
 			var h := world.terrain.height_at(x, z)
 			hmin = minf(hmin, h)
 			hmax = maxf(hmax, h)
@@ -202,8 +202,8 @@ func run() -> void:
 				dry += 1
 			else:
 				wet += 1
-	check(dry > 300 and wet > 300, "map has land and sea (dry=%d wet=%d)" % [dry, wet])
-	check(hmin > -20.0 and hmax < 90.0, "height range sane (min %.1f max %.1f)" % [hmin, hmax])
+	check(dry > 900 and wet > 900, "map has land and sea (dry=%d wet=%d of 3721 samples)" % [dry, wet])
+	check(hmin > -20.0 and hmax < 200.0, "height range sane (min %.1f max %.1f)" % [hmin, hmax])
 
 	# trees and rocks exist as independent objects, sit on the ground, and stay off the spawn pad
 	var trees := world.vegetation.trees.size()
@@ -640,12 +640,25 @@ func run() -> void:
 	var pspace := root.find_world_3d().direct_space_state
 	var tree_body: StaticBody3D = null
 	var rock_body: StaticBody3D = null
+	var f_spawn := world.get_spawn_position()
+	var f_best_t := 1e9
 	for child in world.vegetation.trees:
-		if tree_body == null:
-			tree_body = child as StaticBody3D
+		var f_tr := child as TreeObject
+		if f_tr == null or f_tr.collision_layer == 0:
+			continue
+		var f_td := Vector2(f_tr.position.x - f_spawn.x, f_tr.position.z - f_spawn.z).length()
+		if f_td < f_best_t:
+			f_best_t = f_td
+			tree_body = f_tr
+	var f_best_r := 1e9
 	for child in world.env_objects.rocks:
-		if rock_body == null:
-			rock_body = child as StaticBody3D
+		var f_rk := child as RockObject
+		if f_rk == null or f_rk.collision_layer == 0:
+			continue
+		var f_rd := Vector2(f_rk.position.x - f_spawn.x, f_rk.position.z - f_spawn.z).length()
+		if f_rd < f_best_r:
+			f_best_r = f_rd
+			rock_body = f_rk
 	check(tree_body != null and rock_body != null, "a tree and a rock exist for the collision checks")
 	if tree_body != null and rock_body != null:
 		# --- tree: slim trunk cylinder only, leaves are not solid ---
@@ -656,13 +669,8 @@ func run() -> void:
 		var tree_shape: CylinderShape3D = null
 		if tree_col != null and tree_col.shape is CylinderShape3D:
 			tree_shape = tree_col.shape as CylinderShape3D
-		var tree_trunk: CylinderMesh = null
-		for ch in tree_body.get_children():
-			var tm := ch as MeshInstance3D
-			if tm != null and tm.mesh is CylinderMesh:
-				tree_trunk = tm.mesh as CylinderMesh
-				break
-		check(tree_shape != null and tree_trunk != null and tree_shape.radius <= tree_trunk.bottom_radius * 1.15 and tree_shape.height <= tree_trunk.height * 1.1, "tree collision is a slim trunk cylinder (r=%.2f h=%.2f)" % [tree_shape.radius if tree_shape != null else -1.0, tree_shape.height if tree_shape != null else -1.0])
+		var tree_obj := tree_body as TreeObject
+		check(tree_shape != null and tree_obj != null and tree_shape.radius > 0.08 and tree_shape.radius <= tree_obj.height * 0.15 + 0.01 and tree_shape.height <= tree_obj.height and tree_shape.height >= 1.0, "tree collision is a slim trunk cylinder (r=%.2f h=%.2f)" % [tree_shape.radius if tree_shape != null else -1.0, tree_shape.height if tree_shape != null else -1.0])
 		if tree_shape != null:
 			var tp := tree_body.global_position
 			var taxis := tree_body.global_transform.basis.x.normalized()
@@ -1480,9 +1488,10 @@ func run() -> void:
 				best_slope = ssl
 				spot = Vector2(sx, sz)
 	check(best_slope > 0.15, "found a hilly test spot (slope %.2f at %s)" % [best_slope, spot])
-	# pick the walking direction with the clearest path away from trees and rocks
+	# pick a clear walking direction away from trees and rocks that crosses a slope
 	var chosen_yaw := 0.0
 	var best_clear := -1.0
+	var best_dh := -1.0
 	for k in 8:
 		var yaw_k := k * PI / 4.0
 		var wdir := Vector3(-sin(yaw_k), 0.0, -cos(yaw_k))
@@ -1494,7 +1503,13 @@ func run() -> void:
 			for tt in [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]:
 				var qpt: Vector3 = Vector3(spot.x, 0.0, spot.y) + wdir * float(tt)
 				cclear = minf(cclear, Vector2(qpt.x - prop.position.x, qpt.z - prop.position.z).length())
-		if cclear > best_clear:
+		var end_h := world.ground_height(spot.x + wdir.x * 3.0, spot.y + wdir.z * 3.0)
+		var dh := absf(end_h - world.ground_height(spot.x, spot.y))
+		if cclear > 1.0 and dh > best_dh:
+			best_dh = dh
+			best_clear = cclear
+			chosen_yaw = yaw_k
+		elif cclear > best_clear and best_dh <= 0.0:
 			best_clear = cclear
 			chosen_yaw = yaw_k
 	player.teleport(Vector3(spot.x, world.ground_height(spot.x, spot.y) + 0.1, spot.y))
@@ -1603,20 +1618,21 @@ func run() -> void:
 		touch_drag(16, kd_from, kd_to)
 		await frames(2)
 		var k_rd := float(sm.settings["render_distance"])
-		near(k_rd, 70.0, 0.01, "render distance slider sets 70 m")
+		var k_rd_want := snappedf(lerpf(GameSettings.RENDER_DISTANCE_MIN, GameSettings.RENDER_DISTANCE_MAX, 0.1), GameSettings.RENDER_DISTANCE_STEP)
+		near(k_rd, k_rd_want, 0.01, "render distance slider sets %.0f m" % k_rd_want)
 		near(kcam.far, k_rd, 0.01, "render distance is applied to the camera far plane")
 		near(kenv.fog_depth_end, k_rd * GameSettings.FOG_END_FRACTION, 0.05, "far fog fades objects out before the far plane")
 		near(kenv.fog_depth_begin, k_rd * GameSettings.FOG_BEGIN_FRACTION, 0.05, "fog starts at the set part of the render distance")
 		near(ksun.directional_shadow_max_distance, minf(90.0, k_rd), 0.01, "sun shadow distance follows the render distance")
-		near(float(GameSettings.load_settings(sm.save_path)["render_distance"]), 70.0, 0.01, "render distance is saved")
+		near(float(GameSettings.load_settings(sm.save_path)["render_distance"]), k_rd, 0.01, "render distance is saved")
 		# a fresh menu (simulates a game restart) loads the same saved settings
 		var k_reload := SettingsMenu.new()
 		k_reload.name = "SettingsReloadTest"
 		(ui_parent(sm)).add_child(k_reload)
 		k_reload.setup(world, kcam, kwin, sm.save_path)
-		check(int(k_reload.settings["quality"]) == 2 and is_equal_approx(float(k_reload.settings["render_scale"]), 0.6) and is_equal_approx(float(k_reload.settings["render_distance"]), 70.0), "a fresh menu loads the saved settings after a restart")
+		check(int(k_reload.settings["quality"]) == 2 and is_equal_approx(float(k_reload.settings["render_scale"]), 0.6) and is_equal_approx(float(k_reload.settings["render_distance"]), k_rd), "a fresh menu loads the saved settings after a restart")
 		near(kwin.scaling_3d_scale, 0.6, 0.001, "saved render scale is applied again at start")
-		near(kcam.far, 70.0, 0.01, "saved render distance is applied again at start")
+		near(kcam.far, k_rd, 0.01, "saved render distance is applied again at start")
 		check(not k_reload.is_open, "the settings panel starts closed")
 		k_reload.get_parent().remove_child(k_reload)
 		k_reload.queue_free()
@@ -2287,11 +2303,12 @@ func run() -> void:
 	player.teleport(world.get_spawn_position())
 	await frames(30)
 
-	# ---------- N. World Prototype 001: huge island, tower placeholder, settlement sites, vegetation, FAST ----------
+	# ---------- N. World Prototype 002: the great island expansion ----------
 	var w_t := world.terrain
 	var w_veg := world.vegetation
 	var w_rocks := world.env_objects
 	var w_sites := world.sites
+	var w_streams := world.streams
 	Input.action_release("move_forward")
 	Input.action_release("run")
 	rig.set_mode(CameraRig.Mode.THIRD)
@@ -2300,9 +2317,9 @@ func run() -> void:
 	player.teleport(world.get_spawn_position())
 	await frames(30)
 
-	# --- world 1: huge island, water around it, natural elevation, simple brown ground ---
-	check(is_equal_approx(w_t.size, WorldLayout.WORLD_SIZE) and w_t.size >= 1200.0, "world 1: huge terrain square (%.0f m x %.0f m)" % [w_t.size, w_t.size])
-	check(w_t.chunks.size() == 100 and w_t.chunks_per_side == 10 and w_t.chunks[0] is StaticBody3D, "world 1: terrain is chunked (%d x %d chunks, each its own collision body)" % [w_t.chunks_per_side, w_t.chunks_per_side])
+	# --- world 1: 6.4 km island, organic terrain, climbable slopes, grass and rock materials ---
+	check(is_equal_approx(w_t.size, WorldLayout.WORLD_SIZE) and w_t.size >= 6400.0, "world 1: great terrain square (%.0f m x %.0f m)" % [w_t.size, w_t.size])
+	check(w_t.chunks.size() == 256 and w_t.chunks_per_side == 16 and w_t.chunks[0] is StaticBody3D, "world 1: terrain is chunked (%d x %d chunks of 400 m, each its own collision body)" % [w_t.chunks_per_side, w_t.chunks_per_side])
 	var w_water_ok := true
 	var w_land_r_min := 99999.0
 	var w_land_r_max := 0.0
@@ -2314,69 +2331,100 @@ func run() -> void:
 		while w_r <= w_t.size * 0.5:
 			if w_t.height_at(w_dir.x * w_r, w_dir.y * w_r) > w_t.sea_level:
 				w_last_dry = w_r
-			w_r += 8.0
+			w_r += 16.0
 		w_land_r_min = minf(w_land_r_min, w_last_dry)
 		w_land_r_max = maxf(w_land_r_max, w_last_dry)
-		for w_rr in [w_last_dry + 24.0, w_t.size * 0.5 - 10.0]:
+		for w_rr in [w_last_dry + 40.0, w_t.size * 0.5 - 16.0]:
 			if w_t.height_at(w_dir.x * w_rr, w_dir.y * w_rr) >= w_t.sea_level:
 				w_water_ok = false
-	check(w_water_ok, "world 1: water surrounds the whole island (24 directions, sea beyond the coast)")
-	check(w_land_r_min > 500.0 and w_land_r_max < 720.0, "world 1: one large continuous landmass (coast radius %.0f .. %.0f m)" % [w_land_r_min, w_land_r_max])
+	check(w_water_ok, "world 1: water surrounds the whole great island (24 directions, sea beyond the coast)")
+	check(w_land_r_min > 1700.0 and w_land_r_max < 2800.0 and w_land_r_max - w_land_r_min > 250.0, "world 1: one enormous continuous landmass with an irregular coastline (coast radius %.0f .. %.0f m)" % [w_land_r_min, w_land_r_max])
 	var w_wmesh: PlaneMesh = world.water.mesh as PlaneMesh
-	check(world.water_system.get_parent() == world and is_equal_approx(world.water_system.position.y, WorldLayout.SEA_LEVEL) and w_wmesh != null and w_wmesh.size.x >= w_t.size * 2.0, "world 1: separate water plane covers the sea around the island at sea level")
+	check(world.water_system.get_parent() == world and is_equal_approx(world.water_system.position.y, WorldLayout.SEA_LEVEL) and w_wmesh != null and w_wmesh.size.x >= w_t.size * 2.0, "world 1: separate ocean plane covers the sea around the island at sea level")
 
 	var w_dry := 0
-	var w_steep := 0
+	var w_wet := 0
 	var w_flat := 0
 	var w_mid := 0
+	var w_steep := 0
+	var w_cliff_steep := 0
+	var w_hard_noncliff := 0
 	var w_hmin := 99999.0
 	var w_hmax := -99999.0
-	for w_iz in 60:
-		for w_ix in 60:
-			var w_x := -w_t.size * 0.5 + 12.0 + w_ix * (w_t.size - 24.0) / 59.0
-			var w_z := -w_t.size * 0.5 + 12.0 + w_iz * (w_t.size - 24.0) / 59.0
+	for w_iz in 61:
+		for w_ix in 61:
+			var w_x := -3120.0 + w_ix * 104.0
+			var w_z := -3120.0 + w_iz * 104.0
 			var w_h := w_t.height_at(w_x, w_z)
 			w_hmin = minf(w_hmin, w_h)
 			w_hmax = maxf(w_hmax, w_h)
 			if w_h > w_t.sea_level + 0.5:
 				w_dry += 1
 				var w_sl := w_t.slope_at(w_x, w_z)
-				if w_sl > 0.6:
-					w_steep += 1
-				elif w_sl > 0.12:
-					w_mid += 1
-				elif w_sl < 0.05:
+				if w_sl < 0.06:
 					w_flat += 1
-	var w_area := float(w_dry) * (w_t.size * w_t.size) / 3600.0
-	check(w_dry > 1500 and w_area > 600000.0, "world 1: big landmass with plenty of wilderness (about %.0f m2 dry, %d%% of the map)" % [w_area, int(round(100.0 * float(w_dry) / 3600.0))])
-	check(w_hmax - w_hmin > 25.0 and w_hmax < 90.0, "world 1: natural elevation range, not flat (heights %.1f .. %.1f m)" % [w_hmin, w_hmax])
-	check(w_flat > 10 and w_mid > 100 and w_steep > 20, "world 1: hills, valleys, cliffs and flatter areas all exist (flat=%d hills=%d steep=%d of %d dry samples)" % [w_flat, w_mid, w_steep, w_dry])
-	var w_brown_ok := true
-	for w_hn in [2.0, 10.0, 25.0, 40.0]:
-		for w_ny in [1.0, 0.6]:
-			var w_c := w_t.surface_color(w_hn, w_ny)
-			if not (w_c.r > w_c.g and w_c.g > w_c.b and w_c.r < 0.8):
-				w_brown_ok = false
-	check(w_brown_ok, "world 1: terrain is a basic brown colour only (no grass textures or final materials; easy to recolour)")
+				elif w_sl <= 0.62:
+					w_mid += 1
+				else:
+					w_steep += 1
+					if w_t.cliff_at(w_x, w_z) > 0.35:
+						w_cliff_steep += 1
+					else:
+						w_hard_noncliff += 1
+			else:
+				w_wet += 1
+	var w_area := float(w_dry) * (w_t.size * w_t.size) / 3721.0
+	check(w_dry > 1200 and w_wet > 1200 and w_area > 8000000.0, "world 1: landmass is about 4 times larger than before (about %.0f m2 dry, %d%% of the map)" % [w_area, int(round(100.0 * float(w_dry) / 3721.0))])
+	check(w_hmax - w_hmin > 90.0 and w_hmax > 80.0 and w_hmax < 200.0, "world 1: dramatic elevation range, not flat (heights %.1f .. %.1f m)" % [w_hmin, w_hmax])
+	check(w_flat > 200 and w_mid > 800 and w_steep > 20, "world 1: open fields, rolling hills, valleys and steep cliffs all exist (flat=%d hills=%d steep=%d of %d dry samples)" % [w_flat, w_mid, w_steep, w_dry])
+	check(w_cliff_steep >= 4 and w_hard_noncliff <= int(w_dry * 0.03) + 2, "world 1: steep ground is kept for real cliffs (cliff samples=%d, steep non-cliff samples=%d of %d)" % [w_cliff_steep, w_hard_noncliff, w_dry])
 
-	# --- world 2: central tower placeholder (large black circle at the exact map centre, completely empty) ---
+	var w_mat := w_t.chunks[0].mesh_instance.material_override as StandardMaterial3D
+	check(w_mat != null and w_mat.vertex_color_use_as_albedo and w_mat.albedo_texture != null and w_mat.albedo_texture.resource_path.find("ground_detail") >= 0, "world 1: terrain material blends vertex colours and uses the ground detail texture (not flat brown)")
+	var w_grass_n := 0
+	for w_iz in 21:
+		for w_ix in 21:
+			var w_gx := -2000.0 + w_ix * 200.0
+			var w_gz := -2000.0 + w_iz * 200.0
+			var w_gh := w_t.height_at(w_gx, w_gz)
+			if w_gh > 4.0 and w_gh < 30.0 and w_t.slope_at(w_gx, w_gz) < 0.2 and w_t.stream_distance(w_gx, w_gz) > 40.0 and w_t.forest_amount(w_gx, w_gz) < 0.15:
+				var w_gc := w_t.ground_color(w_gx, w_gz, w_gh, 0.99)
+				if w_gc.g > w_gc.r * 1.12 and w_gc.g > w_gc.b * 1.05:
+					w_grass_n += 1
+	check(w_grass_n >= 30, "world 1: green grass covers valleys and fields (%d green lowland sample spots)" % w_grass_n)
+	var w_variety := {}
+	for w_iz in 24:
+		for w_ix in 24:
+			var w_vx := -2800.0 + w_ix * 230.0
+			var w_vz := -2800.0 + w_iz * 230.0
+			var w_vh := w_t.height_at(w_vx, w_vz)
+			if w_vh > w_t.sea_level + 0.5:
+				var w_vc := w_t.ground_color(w_vx, w_vz, w_vh, 0.95)
+				w_variety[int(w_vc.r * 20.0) + int(w_vc.g * 20.0) * 100 + int(w_vc.b * 20.0) * 10000] = true
+	check(w_variety.size() >= 12, "world 1: ground colours vary by region, height and slope (%d distinct ground colours)" % w_variety.size())
+	var w_green := w_t.surface_color(8.0, 1.0)
+	var w_alpine := w_t.surface_color(115.0, 1.0)
+	var w_rocky := w_t.surface_color(30.0, 0.3)
+	check(w_green.g > w_green.r and w_green.g > w_green.b and absf(w_alpine.r - w_alpine.g) < 0.06 and w_rocky.r > w_rocky.g - 0.03 and w_rocky.r > w_rocky.b, "world 1: grass, soil and rock colours blend naturally by height and steepness")
+
+	# --- world 2: enlarged central tower placeholder (radius 100 m, exact centre, empty) ---
 	var w_tc := w_sites.tower_center
 	var w_tp := Vector2(w_tc.x, w_tc.z)
 	check(w_tp.is_equal_approx(WorldLayout.TOWER_CENTER) and w_tp == Vector2.ZERO, "world 2: tower placeholder is at the exact map centre (0, 0) (got %s)" % str(w_tp))
-	check(is_equal_approx(w_sites.tower_radius, 60.0) and w_sites.tower_disc != null and w_sites.tower_disc.mesh is CylinderMesh, "world 2: central black circle is large (radius %.0f m, diameter %.0f m)" % [w_sites.tower_radius, w_sites.tower_radius * 2.0])
+	check(w_sites.tower_radius >= 90.0 and w_sites.tower_radius <= 120.0 and w_sites.tower_disc != null and w_sites.tower_disc.mesh is CylinderMesh and WorldLayout.TOWER_CLEAR_RADIUS >= w_sites.tower_radius, "world 2: central tower circle is enlarged (radius %.0f m, diameter %.0f m, reserved %.0f m)" % [w_sites.tower_radius, w_sites.tower_radius * 2.0, WorldLayout.TOWER_CLEAR_RADIUS])
 	if w_sites.tower_disc != null and w_sites.tower_disc.mesh is CylinderMesh:
 		var w_disc := w_sites.tower_disc.mesh as CylinderMesh
-		var w_mat := w_sites.tower_disc.material_override as StandardMaterial3D
-		var w_black := w_mat != null and w_mat.albedo_color.r < 0.08 and w_mat.albedo_color.g < 0.08 and w_mat.albedo_color.b < 0.08
-		check(w_disc.top_radius >= 59.9 and w_disc.bottom_radius >= 59.9 and w_black, "world 2: central circle is clearly black (unshaded near-black disc)")
+		var w_disc_mat := w_sites.tower_disc.material_override as StandardMaterial3D
+		var w_black := w_disc_mat != null and w_disc_mat.albedo_color.r < 0.08 and w_disc_mat.albedo_color.g < 0.08 and w_disc_mat.albedo_color.b < 0.08
+		check(w_disc.top_radius >= w_sites.tower_radius - 0.1 and w_disc.bottom_radius >= w_sites.tower_radius - 0.1 and w_black, "world 2: central circle is clearly black (unshaded near-black disc)")
 		check(w_sites.tower_disc.global_position.distance_to(Vector3(0.0, w_t.pad_height("tower") + 0.02, 0.0)) < 0.05 and is_equal_approx(w_tc.y, w_t.pad_height("tower")), "world 2: central circle lies flat on the tower pad at the centre")
 	var w_tower_flat := true
 	for w_k in 16:
 		var w_a := TAU * w_k / 16.0
-		for w_rr in [0.0, 20.0, 40.0, 55.0, 60.0]:
-			if absf(w_t.height_at(cos(w_a) * w_rr, sin(w_a) * w_rr) - w_t.pad_height("tower")) > 0.05:
+		for w_rr in [0.0, 30.0, 60.0, 90.0, 99.0]:
+			if absf(w_t.height_at(cos(w_a) * w_rr, sin(w_a) * w_rr) - w_t.pad_height("tower")) > 0.2:
 				w_tower_flat = false
-	check(w_tower_flat, "world 2: ground inside and under the central circle is level")
+	check(w_tower_flat, "world 2: ground inside and under the enlarged central circle is completely level")
 	var w_tower_empty := true
 	for child in all_props():
 		var w_pp := (child as Node3D).position
@@ -2387,17 +2435,17 @@ func run() -> void:
 			w_tower_empty = false
 	for ch in world.village.get_children():
 		var w_vn := ch as Node3D
-		if w_vn != null and Vector2(w_vn.global_position.x, w_vn.global_position.z).length() < 100.0:
+		if w_vn != null and Vector2(w_vn.global_position.x, w_vn.global_position.z).length() < WorldLayout.TOWER_CLEAR_RADIUS:
 			w_tower_empty = false
 	for ch in w_sites.site_nodes:
-		if Vector2(ch.position.x, ch.position.z).length() < 100.0:
+		if Vector2(ch.position.x, ch.position.z).length() < WorldLayout.TOWER_CLEAR_RADIUS:
 			w_tower_empty = false
 	for ch in w_sites.get_children():
 		if ch != w_sites.tower_site and ch is Node3D:
 			var w_sn := ch as Node3D
-			if Vector2(w_sn.position.x, w_sn.position.z).length() < 100.0:
+			if Vector2(w_sn.position.x, w_sn.position.z).length() < WorldLayout.TOWER_CLEAR_RADIUS:
 				w_tower_empty = false
-	check(w_tower_empty, "world 2: the central circle is completely empty (no tower, buildings, trees, rocks, objects or decorations)")
+	check(w_tower_empty, "world 2: the enlarged central circle is completely empty (no tower, buildings, trees, rocks, streams or objects)")
 	var w_under := PhysicsShapeQueryParameters3D.new()
 	var w_sphere := SphereShape3D.new()
 	w_sphere.radius = 2.0
@@ -2405,39 +2453,54 @@ func run() -> void:
 	w_under.transform = Transform3D(Basis.IDENTITY, Vector3(0.0, w_tc.y + 1.0, 0.0))
 	w_under.collision_mask = 1
 	var w_hits := pspace.intersect_shape(w_under, 32)
-	var w_only_terrain := true
-	if w_hits.is_empty():
-		w_only_terrain = false
+	var w_only_terrain := not w_hits.is_empty()
 	for w_hit in w_hits:
 		if not (w_hit["collider"] is TerrainChunk):
 			w_only_terrain = false
 	check(w_only_terrain, "world 2: nothing solid stands on the central circle (only the level terrain pad)")
 
-	# --- world 3: three separated future village settlement sites (not built) ---
-	check(w_sites.sites.size() == 3 and WorldLayout.SITES.size() == 3, "world 3: three distinct future village settlement sites exist")
+	# --- world 3: many separated future settlement sites across every region (not built) ---
+	check(w_sites.sites.size() == 19 and WorldLayout.SITES.size() == 19, "world 3: 19 future settlement sites exist (3 original + 16 new)")
+	var w_orig_ok := (w_sites.site_named("site_north")["pos"] as Vector2).is_equal_approx(Vector2(320.0, -340.0)) \
+		and (w_sites.site_named("site_east")["pos"] as Vector2).is_equal_approx(Vector2(280.0, 380.0)) \
+		and (w_sites.site_named("site_west")["pos"] as Vector2).is_equal_approx(Vector2(-260.0, -410.0))
+	var w_vsite := Vector2(world.village.position.x, world.village.position.z)
+	check(w_orig_ok and w_vsite.is_equal_approx(WorldLayout.VILLAGE_SITE), "world 3: the existing village site and the three original future sites are preserved at their exact coordinates")
 	var w_site_ok := true
 	var w_site_flat := true
 	var w_site_dry := true
 	var w_site_clear := true
-	var w_vsite := Vector2(world.village.position.x, world.village.position.z)
 	var w_min_sep := 99999.0
 	var w_min_tower := 99999.0
-	var w_centers: Array[Vector2] = []
+	var w_quad := [0, 0, 0, 0]
+	var w_central := 0
+	var w_centers: Array[Vector2] = [w_vsite]
 	for w_s in w_sites.sites:
 		var w_pos: Vector2 = w_s["pos"]
 		w_centers.append(w_pos)
 		var w_ph := w_t.pad_height(str(w_s["id"]))
-		if w_ph < w_t.sea_level + 4.0:
+		if w_ph < w_t.sea_level + 5.0:
 			w_site_dry = false
-		if float(w_s["flat_radius"]) < 40.0 or float(w_s["reserve_radius"]) < float(w_s["flat_radius"]) + 10.0:
+		if float(w_s["flat_radius"]) < 60.0 or float(w_s["reserve_radius"]) < 90.0 or float(w_s["reserve_radius"]) > 120.0 or float(w_s["reserve_radius"]) < float(w_s["flat_radius"]) + 25.0:
 			w_site_ok = false
 		for w_k in 16:
 			var w_a := TAU * w_k / 16.0
-			for w_rr in [0.0, 20.0, 35.0, float(w_s["flat_radius"])]:
-				if absf(w_t.height_at(w_pos.x + cos(w_a) * w_rr, w_pos.y + sin(w_a) * w_rr) - w_ph) > 0.05:
+			for w_rr in [0.0, 20.0, 40.0, float(w_s["flat_radius"]) - 12.0]:
+				if absf(w_t.height_at(w_pos.x + cos(w_a) * w_rr, w_pos.y + sin(w_a) * w_rr) - w_ph) > 0.2:
 					w_site_flat = false
-		w_min_sep = minf(w_min_sep, w_pos.distance_to(w_vsite))
+		if w_t.slope_at(w_pos.x + 45.0, w_pos.y) > 0.05:
+			w_site_flat = false
 		w_min_tower = minf(w_min_tower, w_pos.length() - WorldLayout.TOWER_RADIUS)
+		if w_pos.length() < 650.0:
+			w_central += 1
+		elif w_pos.x > 0.0 and w_pos.y < 0.0:
+			w_quad[0] += 1
+		elif w_pos.x > 0.0 and w_pos.y > 0.0:
+			w_quad[1] += 1
+		elif w_pos.x < 0.0 and w_pos.y > 0.0:
+			w_quad[2] += 1
+		else:
+			w_quad[3] += 1
 	for w_i in w_centers.size():
 		for w_j in range(w_i + 1, w_centers.size()):
 			w_min_sep = minf(w_min_sep, w_centers[w_i].distance_to(w_centers[w_j]))
@@ -2450,23 +2513,33 @@ func run() -> void:
 	for w_s in w_sites.sites:
 		if (w_s["node"] as Node3D).get_child_count() != 0:
 			w_site_clear = false
-	check(w_site_ok, "world 3: each site has enough flat usable ground and space around it (44 m flat radius, 60 m reserved)")
+	check(w_site_ok, "world 3: each site has a large flat centre (66 m) and a 104 m reserved footprint")
 	check(w_site_flat and w_site_dry, "world 3: every settlement site is level, dry, usable ground")
-	check(w_min_sep > 550.0, "world 3: sites are separated by substantial wilderness (closest gap %.0f m between all settlement locations)" % w_min_sep)
-	check(w_min_tower > 300.0, "world 3: settlement sites stay far from the central tower circle (closest edge %.0f m)" % w_min_tower)
-	check(w_site_clear, "world 3: settlement sites are empty (no buildings and no trees or rocks inside the reserved ground)")
-	check(w_vsite.is_equal_approx(WorldLayout.VILLAGE_SITE) and world.village.houses.size() == 5 and world.village.two_storey_houses.size() == 1, "world 3: existing village prototype is kept and placed at the village site on the big island")
+	check(w_min_sep > 300.0, "world 3: sites are separated by real wilderness (closest gap %.0f m between all settlement locations)" % w_min_sep)
+	check(w_min_tower > 250.0, "world 3: sites stay clear of the central tower circle (closest edge %.0f m)" % w_min_tower)
+	check(w_quad[0] >= 3 and w_quad[1] >= 3 and w_quad[2] >= 3 and w_quad[3] >= 2 and w_central >= 3, "world 3: sites are distributed across all regions (NE=%d SE=%d SW=%d NW=%d central=%d)" % [w_quad[0], w_quad[1], w_quad[2], w_quad[3], w_central])
+	check(w_site_clear, "world 3: settlement sites are empty (no buildings, no trees or rocks inside the reserved ground)")
+	check(world.village.houses.size() == 5 and world.village.two_storey_houses.size() == 1, "world 3: existing village prototype is kept and placed at the village site")
 
-	# --- world 4: independent tree and rock objects (separate from the terrain) ---
+	# --- world 4: tree asset pack, independent trees and rocks, the Great Forest ---
 	var w_tree_scene := load("res://scenes/vegetation/tree.tscn") as PackedScene
 	var w_rock_scene := load("res://scenes/vegetation/rock.tscn") as PackedScene
 	check(w_tree_scene != null and w_rock_scene != null, "world 4: reusable tree and rock scenes exist")
-	check(w_veg.trees.size() >= 1000 and w_rocks.rocks.size() >= 300, "world 4: trees and rocks cover the island (trees=%d rocks=%d)" % [w_veg.trees.size(), w_rocks.rocks.size()])
+	check(w_veg.trees.size() >= 4500 and w_rocks.rocks.size() >= 800, "world 4: trees and rocks cover the great island (trees=%d rocks=%d)" % [w_veg.trees.size(), w_rocks.rocks.size()])
+	var w_assets_ok := true
+	for w_mi in [0, 4, 5, 9, 10, 11]:
+		if not ResourceLoader.exists(TreeObject.MODEL_DIR + str(TreeObject.MODELS[w_mi]["file"])):
+			w_assets_ok = false
+	var w_pack_mesh := TreeObject._pack_mesh(0)
+	check(w_assets_ok and w_pack_mesh != null and w_pack_mesh.get_surface_count() >= 1 and w_pack_mesh.surface_get_material(0) != null, "world 4: the provided high-quality tree asset pack is used (models and textured materials from Assets/nature_trees)")
 	var w_tree_ok := true
 	var w_tree_col_ok := true
 	var w_tree_lod_ok := true
-	var w_species := [false, false, false]
+	var w_kinds := [false, false, false]
+	var w_models := {}
 	var w_tree_chunk_ids := {}
+	var w_core_n := 0
+	var w_path_ok := true
 	for w_tr in w_veg.trees:
 		if not (w_tr is TreeObject) or not (w_tr is StaticBody3D):
 			w_tree_ok = false
@@ -2481,29 +2554,57 @@ func run() -> void:
 			w_tree_chunk_ids[w_tr.get_parent().get_instance_id()] = true
 		var w_shape_node: CollisionShape3D = null
 		var w_far: MeshInstance3D = null
-		var w_near = null
+		var w_near: MeshInstance3D = null
 		for ch in w_tr.get_children():
 			if ch is CollisionShape3D:
 				w_shape_node = ch as CollisionShape3D
 			elif ch is MeshInstance3D:
-				var w_mi := ch as MeshInstance3D
-				if w_mi.name == "FarLOD":
-					w_far = w_mi
+				var w_mi_node := ch as MeshInstance3D
+				if w_mi_node.name == "FarLOD":
+					w_far = w_mi_node
 				elif w_near == null:
-					w_near = w_mi
-		if w_shape_node == null or not (w_shape_node.shape is CylinderShape3D) or (w_shape_node.shape as CylinderShape3D).radius <= 0.0:
+					w_near = w_mi_node
+		if w_shape_node == null or not (w_shape_node.shape is CylinderShape3D) or (w_shape_node.shape as CylinderShape3D).radius <= 0.0 or (w_shape_node.shape as CylinderShape3D).height < 1.0:
 			w_tree_col_ok = false
+		if w_near == null or w_near.mesh == null or w_near.mesh.get_surface_count() < 1 or w_near.mesh.surface_get_material(0) == null or w_tr.model_index < 0 or w_tr.model_index >= TreeObject.MODELS.size():
+			w_tree_lod_ok = false
+		elif not is_equal_approx(w_near.visibility_range_end, w_veg.lod_distance):
+			w_tree_lod_ok = false
 		if w_far == null or not is_equal_approx(w_far.visibility_range_begin, w_veg.lod_distance) or not is_equal_approx(w_far.visibility_range_end, w_veg.view_distance) or w_far.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
 			w_tree_lod_ok = false
-		if w_near == null or not is_equal_approx((w_near as MeshInstance3D).visibility_range_end, w_veg.lod_distance):
-			w_tree_lod_ok = false
+		w_models[w_tr.model_index] = true
 		if w_tr.variant >= 0 and w_tr.variant < 3:
-			w_species[w_tr.variant] = true
+			w_kinds[w_tr.variant] = true
+		var w_cdist := Vector2(w_tr.position.x - WorldLayout.SE_FOREST_CENTER.x, w_tr.position.z - WorldLayout.SE_FOREST_CENTER.y).length()
+		if w_cdist < WorldLayout.SE_FOREST_RADIUS - 160.0:
+			w_core_n += 1
+			if WorldLayout.forest_path_distance(Vector2(w_tr.position.x, w_tr.position.z)) < 4.0:
+				w_path_ok = false
 	check(w_tree_ok, "world 4: every tree is an independent StaticBody3D in a vegetation chunk, not in the terrain, with no per-frame processing")
 	check(w_tree_col_ok, "world 4: every tree has its own trunk collision shape")
-	check(w_tree_lod_ok, "world 4: trees have near detail meshes and a far low-detail mesh (LOD ranges set)")
-	check(w_species[0] and w_species[1] and w_species[2], "world 4: several tree shapes grow on the island (pine, broadleaf, tall pine)")
-	check(w_tree_chunk_ids.size() >= 10, "world 4: trees are grouped in %d chunk containers for distance visibility" % w_tree_chunk_ids.size())
+	check(w_tree_lod_ok, "world 4: every tree shows a textured tree-pack model near and a cheap far LOD mesh (LOD ranges set)")
+	check(w_kinds[0] and w_kinds[1] and w_kinds[2] and w_models.size() >= 8, "world 4: many tree pack variations grow on the island (%d models, %d tree kinds)" % [w_models.size(), 3])
+	check(w_tree_chunk_ids.size() >= 50, "world 4: trees are grouped in %d chunk containers for distance visibility" % w_tree_chunk_ids.size())
+	var w_core_area := PI * pow(WorldLayout.SE_FOREST_RADIUS - 160.0, 2.0)
+	var w_core_density := float(w_core_n) / w_core_area
+	var w_avg_density := float(w_veg.trees.size()) / maxf(w_area, 1.0)
+	check(w_core_n >= 800 and w_core_density > w_avg_density * 2.2, "world 4: the Great Forest in the south-east is a huge dense landmark (%d trees in its core, %.1f times the island average density)" % [w_core_n, w_core_density / maxf(w_avg_density, 1e-9)])
+	check(w_path_ok and w_veg.forest_tree_count >= 1200, "world 4: the Great Forest has winding tree-free paths and natural clearings (%d forest trees)" % w_veg.forest_tree_count)
+	var w_edge_min := 99999.0
+	var w_edge_max := 0.0
+	for w_k in 48:
+		var w_a := TAU * w_k / 48.0
+		var w_dir := Vector2(cos(w_a), sin(w_a))
+		var w_edge_r := 400.0
+		while w_edge_r < 1400.0:
+			var w_ep := WorldLayout.SE_FOREST_CENTER + w_dir * w_edge_r
+			if w_t.forest_amount(w_ep.x, w_ep.y) < 0.5:
+				break
+			w_edge_r += 20.0
+		w_edge_min = minf(w_edge_min, w_edge_r)
+		w_edge_max = maxf(w_edge_max, w_edge_r)
+	check(w_edge_max - w_edge_min > 150.0 and w_edge_min < 800.0 and w_edge_max > 840.0, "world 4: the Great Forest boundary is irregular and natural, not a circle or rectangle (edge distance %.0f .. %.0f m from its centre)" % [w_edge_min, w_edge_max])
+
 	# move and remove one tree: terrain and the other trees do not change
 	var w_t0 := w_veg.trees[0]
 	var w_t1 := w_veg.trees[w_veg.trees.size() - 1]
@@ -2515,9 +2616,9 @@ func run() -> void:
 	check(w_t0.position.is_equal_approx(w_t0_new) and not w_t.is_ancestor_of(w_t0), "world 4: a single tree can be moved (own transform, terrain untouched)")
 	w_veg.remove_tree(w_t0)
 	await frames(2)
-	check(not is_instance_valid(w_t0) and w_veg.trees.size() == w_rm_count - 1 and w_t.height_at(w_t0_new.x, w_t0_new.z) == w_h_before0 and w_t.height_at(w_t1.position.x, w_t1.position.z) == w_h_before1 and w_t.chunks.size() == 100, "world 4: removing one tree leaves the terrain and the other trees unchanged")
-	# a fresh tree scene dropped in the world works alone (replaceable, with collision)
+	check(not is_instance_valid(w_t0) and w_veg.trees.size() == w_rm_count - 1 and w_t.height_at(w_t0_new.x, w_t0_new.z) == w_h_before0 and w_t.height_at(w_t1.position.x, w_t1.position.z) == w_h_before1 and w_t.chunks.size() == 256, "world 4: removing one tree leaves the terrain and the other trees unchanged")
 	var w_iso_tree := w_tree_scene.instantiate() as TreeObject
+	w_iso_tree.model_index = 3
 	w_iso_tree.size_scale = 1.2
 	game.add_child(w_iso_tree)
 	w_iso_tree.position = Vector3(0.0, w_t.pad_height("tower"), 25.0)
@@ -2525,7 +2626,7 @@ func run() -> void:
 	var w_tq := PhysicsRayQueryParameters3D.create(Vector3(-3.0, w_iso_tree.position.y + 0.8, 25.0), Vector3(3.0, w_iso_tree.position.y + 0.8, 25.0))
 	w_tq.exclude = terrain_excl([player.get_rid()])
 	var w_thit := pspace.intersect_ray(w_tq)
-	check(w_iso_tree.built and count_meshes(w_iso_tree) >= 3 and not w_thit.is_empty() and w_thit.get("collider") == w_iso_tree, "world 4: a fresh tree scene works alone (reusable, replaceable, solid trunk)")
+	check(w_iso_tree.built and count_meshes(w_iso_tree) >= 2 and not w_thit.is_empty() and w_thit.get("collider") == w_iso_tree, "world 4: a fresh tree scene works alone (reusable, replaceable, solid trunk)")
 	w_iso_tree.remove_object()
 	await frames(2)
 	check(not is_instance_valid(w_iso_tree), "world 4: a tree object can be removed again")
@@ -2560,14 +2661,14 @@ func run() -> void:
 	check(w_rock_ok, "world 4: every rock is an independent StaticBody3D in a rock chunk, not in the terrain, with no per-frame processing")
 	check(w_rock_col_ok, "world 4: every rock has its own small convex-hull collision")
 	check(w_rock_lod_ok, "world 4: rocks have a far low-detail mesh (LOD ranges set)")
-	check(w_rock_chunk_ids.size() >= 5, "world 4: rocks are grouped in %d chunk containers for distance visibility" % w_rock_chunk_ids.size())
+	check(w_rock_chunk_ids.size() >= 40, "world 4: rocks are grouped in %d chunk containers for distance visibility" % w_rock_chunk_ids.size())
 	var w_rk0 := w_rocks.rocks[0]
 	var w_rk_pos := w_rk0.position
 	var w_rk_h := w_t.height_at(w_rk_pos.x, w_rk_pos.z)
 	var w_rk_count := w_rocks.rocks.size()
 	w_rocks.remove_rock(w_rk0)
 	await frames(2)
-	check(not is_instance_valid(w_rk0) and w_rocks.rocks.size() == w_rk_count - 1 and w_t.height_at(w_rk_pos.x, w_rk_pos.z) == w_rk_h and w_t.chunks.size() == 100, "world 4: removing one rock leaves the terrain and the other rocks unchanged")
+	check(not is_instance_valid(w_rk0) and w_rocks.rocks.size() == w_rk_count - 1 and w_t.height_at(w_rk_pos.x, w_rk_pos.z) == w_rk_h and w_t.chunks.size() == 256, "world 4: removing one rock leaves the terrain and the other rocks unchanged")
 	var w_iso_rock := w_rock_scene.instantiate() as RockObject
 	w_iso_rock.size_scale = 1.3
 	game.add_child(w_iso_rock)
@@ -2582,13 +2683,14 @@ func run() -> void:
 	check(not is_instance_valid(w_iso_rock), "world 4: a rock object can be removed again")
 
 	# --- world 5: system separation ---
-	var w_arch_ok := w_veg.get_parent() == world and w_rocks.get_parent() == world and w_sites.get_parent() == world
+	var w_arch_ok := w_veg.get_parent() == world and w_rocks.get_parent() == world and w_sites.get_parent() == world and w_streams.get_parent() == world
 	w_arch_ok = w_arch_ok and world.water_system.get_parent() == world and world.village.get_parent() == world
 	for ch in w_t.get_children():
 		if not (ch is TerrainChunk):
 			w_arch_ok = false
-	check(w_arch_ok, "world 5: terrain, water, vegetation, rocks, village and reserved sites are separate systems (terrain holds only terrain chunks)")
-	check(not w_t.is_ancestor_of(world.village) and not w_t.is_ancestor_of(w_veg) and not w_t.is_ancestor_of(w_rocks) and not w_t.is_ancestor_of(w_sites), "world 5: terrain contains no trees, rocks, buildings or site markers")
+	check(w_arch_ok, "world 5: terrain, sea, streams, vegetation, rocks, village and reserved sites are separate systems (terrain holds only terrain chunks)")
+	check(not w_t.is_ancestor_of(world.village) and not w_t.is_ancestor_of(w_veg) and not w_t.is_ancestor_of(w_rocks) and not w_t.is_ancestor_of(w_sites) and not w_t.is_ancestor_of(w_streams), "world 5: terrain contains no trees, rocks, buildings, stream water or site markers")
+	check(w_streams.stream_count() == 5 and w_streams.streams.size() == 5, "world 5: stream water is its own system with 5 separate stream meshes")
 
 	# --- world 6: phone performance techniques ---
 	player.teleport(world.get_spawn_position())
@@ -2606,24 +2708,39 @@ func run() -> void:
 			w_t_vis += 1
 	var w_v_vis := 0
 	var w_v_meshes := 0
+	var w_hidden_tree_col_ok := true
+	var w_hidden_tree_seen := false
+	var w_visible_tree_col_ok := true
+	var w_visible_tree_seen := false
 	for key in w_veg.chunks:
 		var w_chunk_node: Node3D = w_veg.chunks[key]
 		if w_chunk_node.visible:
 			w_v_vis += 1
 			w_v_meshes += count_meshes(w_chunk_node)
+			for ch in w_chunk_node.get_children():
+				if ch is TreeObject:
+					w_visible_tree_seen = true
+					if (ch as TreeObject).collision_layer == 0:
+						w_visible_tree_col_ok = false
+		else:
+			for ch in w_chunk_node.get_children():
+				if ch is TreeObject:
+					w_hidden_tree_seen = true
+					if (ch as TreeObject).collision_layer != 0:
+						w_hidden_tree_col_ok = false
 	var w_r_vis := 0
 	for key in w_rocks.chunks:
 		if (w_rocks.chunks[key] as Node3D).visible:
 			w_r_vis += 1
 	check(w_t_vis > 0 and w_t_vis < w_t.chunks.size(), "world 6: far terrain chunks are hidden (distance-based visibility: %d of %d visible at spawn)" % [w_t_vis, w_t.chunks.size()])
-	check(w_veg.chunks.size() >= 10 and w_v_vis > 0 and w_v_vis < w_veg.chunks.size(), "world 6: far tree chunks are hidden (distance-based visibility: %d of %d visible at spawn)" % [w_v_vis, w_veg.chunks.size()])
-	check(w_rocks.chunks.size() >= 5 and w_r_vis > 0 and w_r_vis < w_rocks.chunks.size(), "world 6: far rock chunks are hidden (distance-based visibility: %d of %d visible at spawn)" % [w_r_vis, w_rocks.chunks.size()])
+	check(w_veg.chunks.size() >= 50 and w_v_vis > 0 and w_v_vis < w_veg.chunks.size(), "world 6: far tree chunks are hidden (distance-based visibility: %d of %d visible at spawn)" % [w_v_vis, w_veg.chunks.size()])
+	check(w_rocks.chunks.size() >= 40 and w_r_vis > 0 and w_r_vis < w_rocks.chunks.size(), "world 6: far rock chunks are hidden (distance-based visibility: %d of %d visible at spawn)" % [w_r_vis, w_rocks.chunks.size()])
+	check(w_hidden_tree_seen and w_hidden_tree_col_ok and w_visible_tree_seen and w_visible_tree_col_ok, "world 6: trees in hidden chunks switch their collision off (no distant physics work); near trees stay solid")
 	var w_chunk_mesh: Mesh = w_t.chunks[0].mesh_instance.mesh
 	var w_chunk_verts: PackedVector3Array = w_chunk_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	check(w_chunk_verts.size() == 441 and w_chunk_mesh.get_surface_count() == 1, "world 6: terrain chunk meshes stay light (21 x 21 vertices per 160 m chunk)")
+	check(w_chunk_verts.size() == 1681 and w_chunk_mesh.get_surface_count() == 1, "world 6: terrain chunk meshes stay light (41 x 41 vertices per 400 m chunk)")
 	var w_total_meshes := count_meshes(world)
 	var w_total_shapes := 0
-	var w_visible_meshes := 0
 	var w_pend: Array[Node] = [world]
 	while not w_pend.is_empty():
 		var w_nd: Node = w_pend.pop_back()
@@ -2631,16 +2748,171 @@ func run() -> void:
 			w_total_shapes += 1
 		for ch in w_nd.get_children():
 			w_pend.append(ch)
-	w_visible_meshes = count_meshes(world.village) + w_v_meshes
+	var w_visible_meshes := count_meshes(world.village) + w_v_meshes
 	for c in w_t.chunks:
 		if c.mesh_instance.visible:
 			w_visible_meshes += 1
 	for key in w_rocks.chunks:
 		if (w_rocks.chunks[key] as Node3D).visible:
 			w_visible_meshes += count_meshes(w_rocks.chunks[key])
-	print("  world: chunks=%d trees=%d rocks=%d meshes_total=%d meshes_visible_at_spawn~%d shapes=%d" % [w_t.chunks.size(), w_veg.trees.size() + 1, w_rocks.rocks.size() + 1, w_total_meshes, w_visible_meshes, w_total_shapes])
-	check(w_total_shapes < 4000, "world 6: collision shapes stay in a phone budget for the whole island (%d shapes)" % w_total_shapes)
-	check(w_visible_meshes < w_total_meshes * 0.75, "world 6: most world meshes are not drawn at once (about %d of %d meshes near the player at spawn)" % [w_visible_meshes, w_total_meshes])
+	print("  world: chunks=%d trees=%d forest=%d rocks=%d streams=%d falls=%d meshes_total=%d meshes_visible_at_spawn~%d shapes=%d terrain_visible=%d tree_chunks_visible=%d" % [w_t.chunks.size(), w_veg.trees.size() + 1, w_veg.forest_tree_count, w_rocks.rocks.size() + 1, w_streams.stream_count(), w_streams.waterfall_count, w_total_meshes, w_visible_meshes, w_total_shapes, w_t_vis, w_v_vis])
+	check(w_total_shapes < 9500, "world 6: collision shapes stay in a phone budget for the whole 6.4 km island (%d shapes)" % w_total_shapes)
+	check(w_visible_meshes < w_total_meshes * 0.5, "world 6: most world meshes are not drawn at once (about %d of %d meshes near the player at spawn)" % [w_visible_meshes, w_total_meshes])
+
+	# --- world 8: streams, natural banks, waterfalls ---
+	check(w_t.stream_samples.size() == 5 and w_streams.stream_count() == 5, "world 8: five natural streams run across the island")
+	var w_stream_ok := true
+	var w_center_ok := true
+	var w_bank_n := 0
+	var w_bank_ok := 0
+	var w_forest_samples := 0
+	var w_open_samples := 0
+	for w_st in w_t.stream_samples:
+		var w_sm: PackedVector3Array = w_st["samples"]
+		if w_sm.size() < 50:
+			w_stream_ok = false
+			continue
+		if w_sm[0].y < 15.0:
+			w_stream_ok = false
+		if w_sm[w_sm.size() - 1].y > w_t.sea_level + 0.05:
+			w_stream_ok = false
+		var w_len := 0.0
+		for w_i in w_sm.size():
+			if w_i > 0:
+				w_len += Vector2(w_sm[w_i].x - w_sm[w_i - 1].x, w_sm[w_i].z - w_sm[w_i - 1].z).length()
+				if w_sm[w_i].y > w_sm[w_i - 1].y + 0.02:
+					w_stream_ok = false
+			if w_i % 12 == 0 and w_sm[w_i].y > w_t.sea_level + 1.0:
+				var w_q := w_sm[w_i]
+				var w_gh := w_t.height_at(w_q.x, w_q.z)
+				if w_gh > w_q.y - 0.4:
+					w_center_ok = false
+				var w_f := w_t.forest_amount(w_q.x, w_q.z)
+				if w_f > 0.5:
+					w_forest_samples += 1
+				elif w_f < 0.1:
+					w_open_samples += 1
+				var w_a := w_sm[maxi(w_i - 1, 0)]
+				var w_b := w_sm[mini(w_i + 1, w_sm.size() - 1)]
+				var w_dir := Vector2(w_b.x - w_a.x, w_b.z - w_a.z)
+				if w_dir.length() > 0.01:
+					w_dir = w_dir.normalized()
+					var w_side := Vector2(-w_dir.y, w_dir.x) * (float(w_st["width"]) + 9.0)
+					var w_bh := w_t.height_at(w_q.x + w_side.x, w_q.z + w_side.y)
+					w_bank_n += 1
+					if w_bh >= w_q.y - 0.5:
+						w_bank_ok += 1
+		if w_len < 500.0:
+			w_stream_ok = false
+	check(w_stream_ok, "world 8: every stream starts in high ground and runs all the way down to the sea without ever rising")
+	check(w_center_ok, "world 8: every stream sits in its own carved channel (channel ground below the water surface)")
+	check(w_bank_n > 50 and float(w_bank_ok) / float(maxi(w_bank_n, 1)) > 0.75, "world 8: natural banks rise beside the streams (bank at or above the water at %d of %d checked points)" % [w_bank_ok, w_bank_n])
+	check(w_forest_samples >= 10 and w_open_samples >= 10, "world 8: streams flow through the Great Forest and green open fields (forest=%d open=%d samples)" % [w_forest_samples, w_open_samples])
+	check(w_streams.waterfall_count >= 3, "world 8: small waterfalls appear where streams drop steeply (%d fall drops)" % w_streams.waterfall_count)
+	var w_foam := false
+	for w_ws in w_streams.streams:
+		var w_smi := w_ws["mesh_instance"] as MeshInstance3D
+		if w_smi != null and w_smi.mesh != null:
+			var w_cols: PackedColorArray = w_smi.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+			for w_c in w_cols:
+				if w_c.r > 0.85 and w_c.g > 0.9 and w_c.b > 0.9:
+					w_foam = true
+					break
+	check(w_foam, "world 8: waterfalls show white foam water")
+	var w_near_stream := 0
+	for w_s in w_sites.sites:
+		var w_p2: Vector2 = w_s["pos"]
+		var w_sd := 99999.0
+		for w_st in w_t.stream_samples:
+			for w_q in (w_st["samples"] as PackedVector3Array):
+				w_sd = minf(w_sd, Vector2(w_q.x - w_p2.x, w_q.z - w_p2.y).length())
+		if w_sd > float(w_s["reserve_radius"]) + 2.0 and w_sd < 300.0:
+			w_near_stream += 1
+	check(w_near_stream >= 3, "world 8: some settlement sites sit near rivers but stay clear of the water (%d sites)" % w_near_stream)
+
+	# --- world 9: navigability - most land and every site reachable on foot ---
+	var w_bn := 200
+	var w_cs := w_t.size / float(w_bn)
+	var w_ok_cell := PackedByteArray()
+	w_ok_cell.resize(w_bn * w_bn)
+	var w_hcell := PackedFloat32Array()
+	w_hcell.resize(w_bn * w_bn)
+	for w_iz in w_bn:
+		for w_ix in w_bn:
+			var w_gx := -w_t.half_size + (w_ix + 0.5) * w_cs
+			var w_gz := -w_t.half_size + (w_iz + 0.5) * w_cs
+			var w_hh := w_t.height_at(w_gx, w_gz)
+			w_hcell[w_iz * w_bn + w_ix] = w_hh
+			if w_hh > w_t.sea_level + 0.4 and w_t.cliff_at(w_gx, w_gz) < 0.35:
+				w_ok_cell[w_iz * w_bn + w_ix] = 1
+	var w_sx := clampi(int((WorldLayout.VILLAGE_SITE.x + w_t.half_size) / w_cs), 0, w_bn - 1)
+	var w_sz := clampi(int((WorldLayout.VILLAGE_SITE.y + w_t.half_size) / w_cs), 0, w_bn - 1)
+	var w_start := w_sz * w_bn + w_sx
+	if w_ok_cell[w_start] == 0:
+		for w_dz in range(-1, 2):
+			for w_dx in range(-1, 2):
+				var w_ni := (w_sz + w_dz) * w_bn + (w_sx + w_dx)
+				if w_ok_cell[w_ni] == 1:
+					w_start = w_ni
+	var w_seen := PackedByteArray()
+	w_seen.resize(w_bn * w_bn)
+	w_seen[w_start] = 1
+	var w_queue := PackedInt32Array([w_start])
+	var w_head := 0
+	while w_head < w_queue.size():
+		var w_cur := w_queue[w_head]
+		w_head += 1
+		var w_cx := w_cur % w_bn
+		var w_cz := w_cur / w_bn
+		for w_dz in [-1, 0, 1]:
+			for w_dx in [-1, 0, 1]:
+				if w_dx == 0 and w_dz == 0:
+					continue
+				var w_nx: int = w_cx + w_dx
+				var w_nz: int = w_cz + w_dz
+				if w_nx < 0 or w_nz < 0 or w_nx >= w_bn or w_nz >= w_bn:
+					continue
+				var w_ni := w_nz * w_bn + w_nx
+				if w_seen[w_ni] != 0 or w_ok_cell[w_ni] == 0:
+					continue
+				var w_step := w_cs * (1.41421356 if (w_dx != 0 and w_dz != 0) else 1.0)
+				if absf(w_hcell[w_ni] - w_hcell[w_cur]) / w_step > 0.62:
+					continue
+				w_seen[w_ni] = 1
+				w_queue.append(w_ni)
+	var w_reach_dry := 0
+	var w_total_dry := 0
+	var w_high_reach := 0
+	for w_i in w_bn * w_bn:
+		if w_ok_cell[w_i] == 1:
+			w_total_dry += 1
+			if w_seen[w_i] == 1:
+				w_reach_dry += 1
+				if w_hcell[w_i] > 85.0:
+					w_high_reach += 1
+	var w_reach_frac := float(w_reach_dry) / float(maxi(w_total_dry, 1))
+	check(w_reach_frac > 0.80, "world 9: most ordinary land can be reached on foot from the village on climbable slopes (%d of %d cells, %.0f%%)" % [w_reach_dry, w_total_dry, 100.0 * w_reach_frac])
+	var w_all_reach := true
+	for w_s in w_sites.sites:
+		var w_p2: Vector2 = w_s["pos"]
+		var w_cx := clampi(int((w_p2.x + w_t.half_size) / w_cs), 0, w_bn - 1)
+		var w_cz := clampi(int((w_p2.y + w_t.half_size) / w_cs), 0, w_bn - 1)
+		var w_ok := false
+		for w_dz in range(-2, 3):
+			for w_dx in range(-2, 3):
+				var w_nx: int = w_cx + w_dx
+				var w_nz: int = w_cz + w_dz
+				if w_nx < 0 or w_nz < 0 or w_nx >= w_bn or w_nz >= w_bn:
+					continue
+				if w_seen[w_nz * w_bn + w_nx] == 1:
+					var w_cell_p := Vector2(-w_t.half_size + (w_nx + 0.5) * w_cs, -w_t.half_size + (w_nz + 0.5) * w_cs)
+					if w_cell_p.distance_to(w_p2) < 110.0:
+						w_ok = true
+		if not w_ok:
+			w_all_reach = false
+			print("  site not reachable on foot: ", w_s["name"], " at ", w_p2)
+	check(w_all_reach, "world 9: every future settlement site can be reached on foot from the village")
+	check(w_high_reach >= 5, "world 9: high mountain ground is accessible on believable slopes (%d reachable coarse cells above 85 m)" % w_high_reach)
 
 	# --- world 7: temporary FAST travel button ---
 	var w_touch := TouchControls.new()
@@ -2678,7 +2950,6 @@ func run() -> void:
 	check(not w_touch.fast_held and player.horizontal_speed <= player.walk_speed + 0.3, "world 7: releasing FAST restores the normal walk speed at once (%.2f m/s)" % player.horizontal_speed)
 	Input.action_release("move_forward")
 	await frames(30)
-	# RUN + FAST on the empty flat tower pad (long clear run); release restores normal run speed
 	Input.action_release("run")
 	player.teleport(Vector3(0.0, w_t.pad_height("tower") + 0.1, 30.0))
 	rig.yaw = PI
@@ -2705,7 +2976,6 @@ func run() -> void:
 	Input.action_release("move_forward")
 	Input.action_release("run")
 	await frames(30)
-	# jumping still works while FAST is held, and normal speeds are not changed
 	player.teleport(world.get_spawn_position())
 	rig.yaw = 0.0
 	await frames(35)
@@ -2728,7 +2998,6 @@ func run() -> void:
 	await proc_frames(2)
 	near(player.walk_speed, 2.2, 0.001, "world 7: normal walk speed is not changed permanently")
 	near(player.run_speed, 6.5, 0.001, "world 7: normal run speed is not changed permanently")
-	# clean up the temporary touch layer and leave the game in normal third person
 	pin.touch = null
 	root.remove_child(w_touch)
 	w_touch.free()

@@ -1,10 +1,11 @@
 class_name WorldSites
 extends Node3D
-# Reserved world locations system (World Prototype 001), separate from the terrain:
+# Reserved world locations system (World Prototype 002), separate from the terrain:
 #   - the central tower placeholder: a large flat black circle at the exact map centre
-#     (0, 0). It marks where the future central tower will stand. It is EMPTY: no tower,
-#     no buildings, no trees, no rocks, no decorations.
-#   - the future village settlement sites: empty, flat, dry, tree-free ground.
+#     (0, 0), radius 100 m. It marks where the future central tower will stand. It is
+#     EMPTY: no tower, no buildings, no trees, no rocks, no decorations.
+#   - the future village settlement sites: empty, flat, dry, tree-free ground with a
+#     104 m reserved footprint (the three original sites plus 16 new ones).
 # Other systems ask is_reserved(x, z) so vegetation and rocks never spawn on them.
 
 const TOWER_PLACEHOLDER_NAME := "TowerSite"
@@ -60,9 +61,9 @@ func _build_sites() -> void:
 		add_child(node)
 		site_nodes.append(node)
 		sites.append({
-			"id": s["id"], "name": s["name"], "pos": pos, "center": node.position,
-			"flat_radius": float(s["flat_radius"]), "blend": float(s["blend"]),
-			"reserve_radius": float(s["reserve_radius"]), "node": node,
+			"id": s["id"], "name": s["name"], "region": str(s.get("region", "")), "pos": pos, "center": node.position,
+			"flat_radius": WorldLayout.SITE_FLAT_RADIUS, "blend": WorldLayout.SITE_BLEND,
+			"reserve_radius": WorldLayout.SITE_RESERVE_RADIUS, "node": node,
 		})
 
 # True inside the empty central circle (plus its safety margin).
