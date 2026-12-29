@@ -15,19 +15,13 @@ const EDGE_OVERLAP := 3.5			# ribbon reaches this far into the rising bank
 var terrain: Terrain
 var streams: Array = []				# [{id, name, mesh_instance, samples, width}]
 var waterfall_count := 0
-var _mat: StandardMaterial3D
+var _mat: ShaderMaterial
 
 func build(t: Terrain) -> void:
 	terrain = t
-	_mat = StandardMaterial3D.new()
-	_mat.albedo_color = Color(1, 1, 1, 1)
-	_mat.vertex_color_use_as_albedo = true
-	_mat.vertex_color_is_srgb = true
-	_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat.roughness = 0.08
-	_mat.metallic = 0.10
-	_mat.metallic_specular = 0.55
-	_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# Stylized anime stream water (World Visual Overhaul 001): flowing streaks, sparkling
+	# highlights and white waterfall foam from the ribbon's vertex colours.
+	_mat = AnimeStyle.water_material("stream_water", true, false)
 	for s in t.stream_samples:
 		var mi := _build_ribbon(s)
 		if mi != null:
@@ -80,14 +74,19 @@ func _build_ribbon(s: Dictionary) -> MeshInstance3D:
 		cols[i * 2] = col
 		cols[i * 2 + 1] = col
 
+	# UV.y runs along the stream (metres / 6) so the water shader can scroll waves and foam.
+	var along := 0.0
 	for i in count:
+		if i > 0:
+			along += Vector2(samples[i].x - samples[i - 1].x, samples[i].z - samples[i - 1].z).length()
+		var v := along / 6.0
 		st.set_normal(Vector3.UP)
 		st.set_color(cols[i * 2])
-		st.set_uv(Vector2(0.0, 0.0))
+		st.set_uv(Vector2(0.0, v))
 		st.add_vertex(verts[i * 2])
 		st.set_normal(Vector3.UP)
 		st.set_color(cols[i * 2 + 1])
-		st.set_uv(Vector2(1.0, 0.0))
+		st.set_uv(Vector2(1.0, v))
 		st.add_vertex(verts[i * 2 + 1])
 
 	for i in count - 1:

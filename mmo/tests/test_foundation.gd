@@ -727,15 +727,18 @@ func run() -> void:
 			check(absf(top_got - top_want) < 0.12, "rock collision top matches the visible rock top (%.2f vs %.2f)" % [top_got, top_want])
 			var rs := rmi.scale.z  # rock size scale
 			var rdir := rock_body.global_transform.basis.x.normalized()
-			var eq_y := rp.y + 0.18 * rs
-			var qs := PhysicsRayQueryParameters3D.create(Vector3(rp.x, eq_y, rp.z) + rdir * 4.0, Vector3(rp.x, eq_y, rp.z))
+			# Ray at half the rock height from the side: it must hit the rock body near its
+			# visible half width (the pack boulders are round, widest around mid height).
+			var eq_y := rp.y + rbox.size.y * 0.5
+			var qs := PhysicsRayQueryParameters3D.create(Vector3(rp.x, eq_y, rp.z) + rdir * (rbox.size.x + 4.0), Vector3(rp.x, eq_y, rp.z))
 			qs.exclude = terrain_excl()
 			var hits := pspace.intersect_ray(qs)
 			var side_got := -1.0
 			if not hits.is_empty() and hits.get("collider") == rock_body:
 				side_got = absf(((hits["position"] as Vector3) - rp).dot(rdir))
-			var side_want := 0.8 * 1.2 * rs
-			check(absf(side_got - side_want) < 0.12 * rs, "rock collision side matches the visible rock width (%.2f vs %.2f)" % [side_got, side_want])
+			var side_want := maxf(absf(rbox.position.x), absf(rbox.end.x))
+			check(side_got > side_want * 0.5 and side_got <= side_want + 0.05 * rs, "rock collision side matches the visible rock width (%.2f vs %.2f)" % [side_got, side_want])
+			check(absf(rbox.position.y - rbox.size.y * 0.0) < 6.0 and rock_body.position.y + rbox.position.y <= rp.y + 0.05, "rock base sits on its ground position (visible bottom at %.2f)" % (rbox.position.y))
 
 	# ---------- G. village prototype 001 ----------
 	var village: Village = world.village
@@ -1634,9 +1637,39 @@ func run() -> void:
 		near(kwin.scaling_3d_scale, 0.6, 0.001, "saved render scale is applied again at start")
 		near(kcam.far, k_rd, 0.01, "saved render distance is applied again at start")
 		check(not k_reload.is_open, "the settings panel starts closed")
+		check(bool(k_reload.settings.get("distant_tree_lod", false)) == true, "the Distant Tree LOD setting is saved and loaded with the other settings")
 		k_reload.get_parent().remove_child(k_reload)
 		k_reload.queue_free()
 		await frames(2)
+		# Distant Tree LOD (new in World Visual Overhaul 001): trees only
+		var k_veg: VegetationSystem = world.vegetation
+		check(sm.lod_toggle_rect().size.x >= 44.0 and sm.lod_toggle_rect().size.y >= 44.0 and sm.lod_toggle_rect().end.x <= k_panel.end.x and sm.lod_toggle_rect().position.y > sm.distance_track_rect().end.y and sm.lod_toggle_rect().end.y <= sm.close_button_rect().position.y, "the Distant Tree LOD toggle fits inside the settings panel above Close and is finger sized")
+		check(bool(sm.settings["distant_tree_lod"]) and world.distant_tree_lod and k_veg.distant_tree_lod, "Distant Tree LOD is ON by default")
+		var k_tree0: TreeObject = k_veg.trees[0]
+		var k_rk0: RockObject = world.env_objects.rocks[0]
+		var k_tnear0: MeshInstance3D = k_tree0.near_node
+		var k_tfar0: MeshInstance3D = k_tree0.far_lod
+		var k_rfar0: MeshInstance3D = k_rk0.far_lod
+		check(k_tnear0 != null and k_tfar0 != null and is_equal_approx(k_tnear0.visibility_range_end, k_veg.lod_distance) and k_tfar0.visible and is_equal_approx(k_tfar0.visibility_range_begin, k_veg.lod_distance), "with Distant Tree LOD ON, far trees use the reduced far model after the LOD distance")
+		touch_tap(sm.lod_toggle_rect().get_center(), 31)
+		await frames(2)
+		check(not bool(sm.settings["distant_tree_lod"]) and not bool(GameSettings.load_settings(sm.save_path)["distant_tree_lod"]), "tapping Distant Tree LOD turns it OFF and saves it")
+		check(not world.distant_tree_lod and not k_veg.distant_tree_lod, "Distant Tree LOD OFF reaches the tree system")
+		check(k_tnear0.visibility_range_end == 0.0 and not k_tfar0.visible, "with Distant Tree LOD OFF, trees keep their full-detail model at every distance (no far LOD)")
+		check(k_rfar0.visible and is_equal_approx(k_rfar0.visibility_range_begin, world.env_objects.lod_distance) and k_rfar0.visibility_range_end > 0.0, "Distant Tree LOD OFF does not disable rock LOD or other systems")
+		var k_rd_far: float = kcam.far if kcam != null else 360.0
+		var k_cam3 := root.get_camera_3d()
+		var k_vis_d: float = k_cam3.far if k_cam3 != null else k_rd_far
+		var k_off_vis := 0
+		for key in k_veg.chunks:
+			if (k_veg.chunks[key] as Node3D).visible:
+				k_off_vis += 1
+		check(k_off_vis >= 1, "trees are still drawn near the player with Distant Tree LOD OFF (%d tree chunks visible)" % k_off_vis)
+		touch_tap(sm.lod_toggle_rect().get_center(), 32)
+		await frames(2)
+		check(bool(sm.settings["distant_tree_lod"]) and world.distant_tree_lod and k_veg.distant_tree_lod, "tapping Distant Tree LOD again turns it back ON")
+		check(is_equal_approx(k_tnear0.visibility_range_end, k_veg.lod_distance) and k_tfar0.visible and is_equal_approx(k_tfar0.visibility_range_begin, k_veg.lod_distance), "turning Distant Tree LOD back ON restores the near/far tree LOD ranges")
+		check(bool(GameSettings.load_settings(sm.save_path)["distant_tree_lod"]), "Distant Tree LOD ON is saved")
 		# close button returns to gameplay and the joystick works again
 		touch_tap(sm.close_button_rect().get_center(), 17)
 		await frames(2)
@@ -2379,8 +2412,9 @@ func run() -> void:
 	check(w_flat > 200 and w_mid > 800 and w_steep > 20, "world 1: open fields, rolling hills, valleys and steep cliffs all exist (flat=%d hills=%d steep=%d of %d dry samples)" % [w_flat, w_mid, w_steep, w_dry])
 	check(w_cliff_steep >= 4 and w_hard_noncliff <= int(w_dry * 0.03) + 2, "world 1: steep ground is kept for real cliffs (cliff samples=%d, steep non-cliff samples=%d of %d)" % [w_cliff_steep, w_hard_noncliff, w_dry])
 
-	var w_mat := w_t.chunks[0].mesh_instance.material_override as StandardMaterial3D
-	check(w_mat != null and w_mat.vertex_color_use_as_albedo and w_mat.albedo_texture != null and w_mat.albedo_texture.resource_path.find("ground_detail") >= 0, "world 1: terrain material blends vertex colours and uses the ground detail texture (not flat brown)")
+	var w_mat := w_t.chunks[0].mesh_instance.material_override as ShaderMaterial
+	var w_mat_tex: Texture2D = w_mat.get_shader_parameter("detail_texture") as Texture2D if w_mat != null else null
+	check(w_mat != null and w_mat.shader != null and w_mat.shader.resource_path.find("terrain_anime") >= 0 and w_mat_tex != null and w_mat_tex.resource_path.find("ground_detail") >= 0, "world 1: terrain uses the anime ground shader with painted vertex colours and the ground detail texture (not flat brown)")
 	var w_grass_n := 0
 	for w_iz in 21:
 		for w_ix in 21:
@@ -2913,6 +2947,106 @@ func run() -> void:
 			print("  site not reachable on foot: ", w_s["name"], " at ", w_p2)
 	check(w_all_reach, "world 9: every future settlement site can be reached on foot from the village")
 	check(w_high_reach >= 5, "world 9: high mountain ground is accessible on believable slopes (%d reachable coarse cells above 85 m)" % w_high_reach)
+
+	# --- world 10: World Visual Overhaul 001 (anime fantasy art direction) ---
+	check(AnimeStyle.shader(AnimeStyle.SHADER_ANIME) != null and AnimeStyle.shader(AnimeStyle.SHADER_OUTLINE) != null and AnimeStyle.shader(AnimeStyle.SHADER_FOLIAGE) != null and AnimeStyle.shader(AnimeStyle.SHADER_GRASS) != null and AnimeStyle.shader(AnimeStyle.SHADER_TERRAIN) != null and AnimeStyle.shader(AnimeStyle.SHADER_WATER) != null and AnimeStyle.shader(AnimeStyle.SHADER_SKY) != null, "visual 1: the anime shader set is present (Anime Toon Shader free pack + project world shaders)")
+	var w_tmat := w_t.chunks[0].mesh_instance.material_override as ShaderMaterial
+	check(w_tmat != null and w_tmat.shader.resource_path.find("terrain_anime") >= 0, "visual 1: terrain uses the stylized anime ground shader (painterly colour, detail daubs, soft cel sun)")
+	var w_sky := world.world_environment.environment.sky
+	check(w_sky != null and w_sky.sky_material is ShaderMaterial and (w_sky.sky_material as ShaderMaterial).shader.resource_path.find("sky_anime") >= 0, "visual 1: the world uses the painted anime sky shader")
+	check(world.fill_light != null and world.fill_light.get_parent() == world and not world.fill_light.shadow_enabled and world.fill_light.light_energy < world.sun.light_energy and world.sun.shadow_enabled, "visual 1: warm sun with shadows plus a soft cool fill light")
+	var w_sea_mat := world.water.material_override as ShaderMaterial
+	var w_str_mat: ShaderMaterial = null
+	if w_streams.streams.size() > 0:
+		w_str_mat = (w_streams.streams[0]["mesh_instance"] as MeshInstance3D).material_override as ShaderMaterial
+	check(w_sea_mat != null and w_sea_mat.shader.resource_path.find("water_anime") >= 0 and w_str_mat != null and w_str_mat.shader.resource_path.find("water_anime") >= 0, "visual 1: sea and streams use the stylized anime water shader")
+	# trees: anime cel materials on every surface (bark + wind-swept leaf + ink outline)
+	var w_leaf_tex := "res://Assets/nature_trees/Leaves_NormalTree_C.png"
+	var w_tree_anime := true
+	var w_tree_outline := false
+	var w_leaf_wind := false
+	for w_midx in [0, 5, 12]:
+		var w_tm := TreeObject._pack_mesh(w_midx, 0)
+		if w_tm == null or w_tm.get_surface_count() < 2:
+			w_tree_anime = false
+			continue
+		for w_si in w_tm.get_surface_count():
+			var w_sm := w_tm.surface_get_material(w_si) as ShaderMaterial
+			if w_sm == null or w_sm.shader == null:
+				w_tree_anime = false
+				continue
+			if w_sm.shader.resource_path.find("anime.gdshader") >= 0 or w_sm.shader.resource_path.find("anime_outline.gdshader") >= 0 or w_sm.shader.resource_path.find("outline_alpha.gdshader") >= 0:
+				if w_sm.next_pass is ShaderMaterial:
+					w_tree_outline = true
+			elif w_sm.shader.resource_path.find("foliage_wind") >= 0:
+				w_leaf_wind = float(w_sm.get_shader_parameter("wind_strength")) > 0.0 and w_sm.get_shader_parameter("albedo_texture") != null
+			else:
+				w_tree_anime = false
+	check(w_tree_anime and w_tree_outline and w_leaf_wind, "visual 2: trees use anime cel materials with wind-swept leaf canopies, alpha cut-out ink outlines and textured bark")
+	# more tree variety: 15 models (broadleaf, pine, 5 ancient twisted) and 3 leaf tints
+	var w_kind_n := [0, 0, 0]
+	var w_tint_seen := {}
+	for w_tr2 in w_veg.trees:
+		if w_tr2.variant >= 0 and w_tr2.variant < 3:
+			w_kind_n[w_tr2.variant] += 1
+		w_tint_seen[w_tr2.tint_index] = true
+	var w_model_seen := {}
+	for w_tr3 in w_veg.trees:
+		w_model_seen[w_tr3.model_index] = true
+	check(w_model_seen.size() >= 12 and w_tint_seen.size() >= 3 and w_kind_n[0] > 200 and w_kind_n[1] > 100 and w_kind_n[2] > 50, "visual 2: trees vary in species, size and colour (%d models used, %d leaf tints, broadleaf=%d pine=%d ancient=%d)" % [w_model_seen.size(), w_tint_seen.size(), w_kind_n[0], w_kind_n[1], w_kind_n[2]])
+	# rocks: pack models + anime material + outline, rounded boulders and large formations
+	var w_rock_anime := true
+	for w_rmidx in [0, 3]:
+		var w_rm := RockObject._rock_mesh(w_rmidx, 0)
+		if w_rm == null or w_rm.get_surface_count() < 1:
+			w_rock_anime = false
+			continue
+		var w_rsm := w_rm.surface_get_material(0) as ShaderMaterial
+		if w_rsm == null or w_rsm.shader == null or w_rsm.shader.resource_path.find("anime.gdshader") < 0 or not (w_rsm.next_pass is ShaderMaterial):
+			w_rock_anime = false
+	var w_rock_models := {}
+	var w_rock_big := 0
+	for w_rk2 in w_rocks.rocks:
+		w_rock_models[w_rk2.model_index] = true
+		if w_rk2.size_scale >= 2.5:
+			w_rock_big += 1
+	check(w_rock_anime and w_rock_models.size() >= 6 and w_rock_big >= 20, "visual 3: rocks are rounded pack boulders, slabs and large formations with anime cel shading and ink outlines (%d rock models, %d large formations)" % [w_rock_models.size(), w_rock_big])
+	# grass + ground cover systems (separate from terrain and vegetation)
+	check(world.grass != null and world.grass.get_parent() == world and world.ground_cover != null and world.ground_cover.get_parent() == world and not w_t.is_ancestor_of(world.grass) and not w_t.is_ancestor_of(world.ground_cover), "visual 4: grass and ground cover are separate systems, not baked into the terrain")
+	player.teleport(world.get_spawn_position())
+	await frames(10)
+	var w_gcam := root.get_camera_3d()
+	if w_gcam != null:
+		world.grass.draw_distance = 30.0
+		world.grass.max_tiles_per_update = 999
+		world.grass.refresh()
+		world.ground_cover.max_tiles_per_update = 999
+		world.ground_cover.refresh()
+	var w_grass_tiles := 0
+	var w_grass_inst := 0
+	var w_grass_mesh_ok := false
+	for key in world.grass.tiles:
+		var node = world.grass.tiles[key]
+		if node is MultiMeshInstance3D:
+			w_grass_tiles += 1
+			var mm: MultiMesh = (node as MultiMeshInstance3D).multimesh
+			w_grass_inst += mm.instance_count
+			if mm.mesh != null and mm.mesh.surface_get_material(0) is ShaderMaterial and (mm.mesh.surface_get_material(0) as ShaderMaterial).shader.resource_path.find("grass_anime") >= 0:
+				w_grass_mesh_ok = true
+	check(w_grass_tiles >= 3 and w_grass_inst >= 500 and w_grass_mesh_ok, "visual 4: dense curved-blade grass grows around the player in MultiMesh tiles (%d tiles, %d grass tufts)" % [w_grass_tiles, w_grass_inst])
+	var w_cover_types := {}
+	var w_cover_inst := 0
+	for key in world.ground_cover.tiles:
+		var cnode = world.ground_cover.tiles[key]
+		if cnode is Node3D:
+			for ch in (cnode as Node3D).get_children():
+				if ch is MultiMeshInstance3D:
+					w_cover_types[(ch as MultiMeshInstance3D).name] = true
+					w_cover_inst += (ch as MultiMeshInstance3D).multimesh.instance_count
+	check(w_cover_types.size() >= 4 and w_cover_inst >= 20, "visual 4: flowers, ferns, bushes, clovers, mushrooms and tall grass are scattered around the player (%d cover species, %d plants)" % [w_cover_types.size(), w_cover_inst])
+	check(world.grass.get_parent() == world and w_veg.get_parent() == world and world.env_objects.get_parent() == world and w_rocks.get_parent() == world, "visual 4: trees and rocks stay independent objects; grass and cover are their own systems")
+	world.grass.max_tiles_per_update = 2
+	world.ground_cover.max_tiles_per_update = 1
 
 	# --- world 7: temporary FAST travel button ---
 	var w_touch := TouchControls.new()

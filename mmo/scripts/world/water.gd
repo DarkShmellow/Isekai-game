@@ -3,8 +3,11 @@ extends Node3D
 # Water system, separate from the terrain: one large transparent plane at sea level
 # that surrounds the island. It has no collision, so the player walks on the sea bed
 # under it and the terrain height decides where water is.
+# Visual style (World Visual Overhaul 001): stylized anime sea (water_anime.gdshader) -
+# turquoise shallows fading to deep azure, animated shore foam, drifting sun glints.
 
 var mesh_instance: MeshInstance3D
+var material: ShaderMaterial
 var level := 0.0
 
 func build(plane_size: float, water_level: float) -> void:
@@ -16,12 +19,6 @@ func build(plane_size: float, water_level: float) -> void:
 	mesh_instance.name = "WaterMesh"
 	mesh_instance.mesh = plane
 	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.13, 0.44, 0.66, 0.78)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.roughness = 0.08
-	mat.metallic = 0.15
-	mat.metallic_specular = 0.6
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mesh_instance.material_override = mat
+	material = AnimeStyle.water_material("sea_water", false, true)
+	mesh_instance.material_override = material
 	add_child(mesh_instance)

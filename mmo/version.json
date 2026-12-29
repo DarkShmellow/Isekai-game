@@ -1,9 +1,9 @@
 {
-  "version": 10,
-  "date": "2026-12-28",
-  "commit": "World_Prototype_002",
-  "note": "World Prototype 002: the great island expansion. World 6400 m x 6400 m (256 chunks) with an organic island, curved mountains, valleys, fields, plateaus and cliff coasts; grass, soil and rock ground materials with detail texture; empty flat tower area radius 100 m at (0, 0); 19 empty future settlement sites (reserved radius 104 m), original 3 kept; 5200 independent trees from the Quaternius Stylized Nature MegaKit with the huge Great Forest in the south-east; 1100 independent rocks; 5 streams with banks and small waterfalls; render distance up to 600 m.",
-  "pck": "updates/v10.pck",
-  "pck_sha256": "3dae4bf398ea03c5fba019bf23c55c5635e093255608e8484ee7b3a0974e3aba",
-  "pck_size": 4252624
+  "version": 11,
+  "date": "2026-12-29",
+  "commit": "World_Visual_Overhaul_001",
+  "note": "World Visual Overhaul 001: high-end anime fantasy art direction. Anime cel shaders (Anime Toon Shader Free, CC0) with one ink-outline system and project shaders for terrain, curved-blade grass, wind-swept foliage, painted sea/streams and painted sky; painted terrain ground with detail variation; new GrassField and GroundCover systems (curved grass blades, flowers, ferns, bushes, mushrooms, tall grass from the Quaternius Stylized Nature MegaKit Standard, CC0); 15 tree models x 3 leaf tints with domed/cone FarLOD; 9 rounded rock models with convex hull collision and large rock formations; warm sun + cool fill light; new setting Distant Tree LOD (ON = far trees simplified after 70 m, OFF = trees keep full-detail models at any distance; trees only); visual test area scene.",
+  "pck": "updates/v11.pck",
+  "pck_sha256": "19926a1aefc8350699819533642d87dbb22e0a8c7b07622e9814bf88c2fdbb7e",
+  "pck_size": 27433588
 }

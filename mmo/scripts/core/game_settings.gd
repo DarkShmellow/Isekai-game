@@ -1,6 +1,7 @@
 class_name GameSettings
 extends RefCounted
-# Graphics settings of Isekai MMO: quality preset, render scale and render distance.
+# Graphics settings of Isekai MMO: quality preset, render scale, render distance and
+# Distant Tree LOD (trees keep their full model at any distance when it is OFF).
 # One place loads, saves, cleans and applies them, so the settings menu and the tests
 # use the same code. Saved in user://settings.cfg with ConfigFile.
 #
@@ -36,8 +37,8 @@ const FOG_END_FRACTION := 0.98		# fog is full just before the far plane
 static func defaults() -> Dictionary:
 	var mobile := OS.has_feature("mobile")
 	if mobile:
-		return {"quality": 1, "render_scale": 0.85, "render_distance": 200.0}
-	return {"quality": 2, "render_scale": 1.0, "render_distance": 360.0}
+		return {"quality": 1, "render_scale": 0.85, "render_distance": 200.0, "distant_tree_lod": true}
+	return {"quality": 2, "render_scale": 1.0, "render_distance": 360.0, "distant_tree_lod": true}
 
 # Clamp to the allowed ranges and snap to the slider steps.
 static func sanitize(settings: Dictionary) -> Dictionary:
@@ -51,6 +52,7 @@ static func sanitize(settings: Dictionary) -> Dictionary:
 	var rd := float(settings.get("render_distance", d["render_distance"]))
 	rd = snappedf(rd, RENDER_DISTANCE_STEP)
 	out["render_distance"] = clampf(rd, RENDER_DISTANCE_MIN, RENDER_DISTANCE_MAX)
+	out["distant_tree_lod"] = bool(settings.get("distant_tree_lod", d["distant_tree_lod"]))
 	return out
 
 # Read the saved settings. A missing or broken file gives the defaults.
@@ -59,7 +61,7 @@ static func load_settings(path: String = SAVE_PATH) -> Dictionary:
 	if cfg.load(path) != OK:
 		return defaults()
 	var raw := {}
-	for key in ["quality", "render_scale", "render_distance"]:
+	for key in ["quality", "render_scale", "render_distance", "distant_tree_lod"]:
 		if cfg.has_section_key(SECTION, key):
 			raw[key] = cfg.get_value(SECTION, key)
 	return sanitize(raw)
@@ -72,6 +74,7 @@ static func save_settings(settings: Dictionary, path: String = SAVE_PATH) -> boo
 	cfg.set_value(SECTION, "quality", int(s["quality"]))
 	cfg.set_value(SECTION, "render_scale", float(s["render_scale"]))
 	cfg.set_value(SECTION, "render_distance", float(s["render_distance"]))
+	cfg.set_value(SECTION, "distant_tree_lod", bool(s["distant_tree_lod"]))
 	return cfg.save(path) == OK
 
 static func quality_preset(settings: Dictionary) -> Dictionary:
@@ -93,6 +96,8 @@ static func apply(settings: Dictionary, window: Window, world: World, camera: Ca
 		camera.far = dist						# far objects beyond this are not drawn
 	if world == null:
 		return
+	# Distant Tree LOD (trees only): ON = far trees use the far LOD, OFF = full model at any distance.
+	world.set_distant_tree_lod(bool(s["distant_tree_lod"]))
 	if world.sun != null:
 		var shadows := bool(preset["shadows"])
 		world.sun.shadow_enabled = shadows

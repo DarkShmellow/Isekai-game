@@ -9,12 +9,10 @@ extends Node3D
 # remove, replace or harvest single rocks.
 
 const ROCK_SCENE_PATH := "res://scenes/vegetation/rock.tscn"
-const ROCK_COLORS: Array[Color] = [
-	Color(0.48, 0.50, 0.52), Color(0.56, 0.55, 0.52), Color(0.42, 0.44, 0.47),
-	Color(0.50, 0.47, 0.42),
-]
+const BOULDER_MODELS := 3				# first 3 RockObject models are round boulders
 const MIN_GAP := 4.5
 const MAX_TRIES := 60
+const FORMATION_CHANCE := 0.10			# share of boulders that grow into large rock formations
 
 @export var view_distance := 250.0
 @export var lod_distance := 42.0
@@ -55,8 +53,18 @@ func build(t: Terrain, s: WorldSites, rng_seed: int, count: int) -> void:
 		var h := terrain.height_at(p.x, p.y)
 		var rock := scene.instantiate() as RockObject
 		rock.name = "Rock_%d" % made
-		rock.size_scale = rng.randf_range(0.55, 1.7)
-		rock.rock_color = ROCK_COLORS[rng.randi() % ROCK_COLORS.size()]
+		# Visual overhaul: rounded boulders, flat stones and (now and then) large rock formations.
+		var r := rng.randf()
+		if r < 0.60:
+			rock.model_index = rng.randi() % BOULDER_MODELS
+			if rng.randf() < FORMATION_CHANCE:
+				rock.size_scale = rng.randf_range(2.8, 5.0)
+			else:
+				rock.size_scale = rng.randf_range(0.65, 2.0)
+		else:
+			rock.model_index = BOULDER_MODELS + rng.randi() % (RockObject.MODELS.size() - BOULDER_MODELS)
+			rock.size_scale = rng.randf_range(0.7, 1.8)
+		rock.tint_index = rng.randi() % RockObject.TINTS.size()
 		rock.lod_distance = lod_distance
 		rock.view_distance = view_distance
 		rock.position = Vector3(p.x, h, p.y)

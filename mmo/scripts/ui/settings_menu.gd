@@ -1,8 +1,8 @@
 class_name SettingsMenu
 extends Control
 # Settings button (top-left corner) and the settings panel.
-# Panel: Graphics quality (Low / Medium / High), Render scale (50..100 %) and
-# Render distance (50..220 m), plus Close.
+# Panel: Graphics quality (Low / Medium / High), Render scale (50..100 %),
+# Render distance (50..600 m) and Distant Tree LOD (ON / OFF), plus Close.
 # Drawn in code, like TouchControls. Touch and mouse are both handled by hand, because
 # project.godot does not turn touches into mouse clicks. Changes apply at once and are
 # saved with GameSettings in user://settings.cfg, so they stay after a restart.
@@ -93,18 +93,29 @@ func _touch_device() -> bool:
 # ---------- change settings ----------
 
 func set_quality(index: int) -> void:
-	settings = GameSettings.sanitize({"quality": index, "render_scale": settings.get("render_scale", 1.0),
-		"render_distance": settings.get("render_distance", 180.0)})
+	var s := settings.duplicate()
+	s["quality"] = index
+	settings = GameSettings.sanitize(s)
 	_apply_and_save()
 
 func set_render_scale(value: float) -> void:
-	settings = GameSettings.sanitize({"quality": settings.get("quality", 2), "render_scale": value,
-		"render_distance": settings.get("render_distance", 180.0)})
+	var s := settings.duplicate()
+	s["render_scale"] = value
+	settings = GameSettings.sanitize(s)
 	_apply_and_save()
 
 func set_render_distance(value: float) -> void:
-	settings = GameSettings.sanitize({"quality": settings.get("quality", 2), "render_scale": settings.get("render_scale", 1.0),
-		"render_distance": value})
+	var s := settings.duplicate()
+	s["render_distance"] = value
+	settings = GameSettings.sanitize(s)
+	_apply_and_save()
+
+# Distant Tree LOD: true = far trees use the cheap far LOD (normal), false = trees keep
+# their full-detail model at any distance. Affects trees only.
+func set_distant_tree_lod(enabled: bool) -> void:
+	var s := settings.duplicate()
+	s["distant_tree_lod"] = enabled
+	settings = GameSettings.sanitize(s)
 	_apply_and_save()
 
 func _apply_and_save() -> void:
@@ -116,7 +127,7 @@ func _apply_and_save() -> void:
 
 func panel_rect() -> Rect2:
 	var w := clampf(size.x - 40.0, 340.0, 600.0)
-	var h := clampf(size.y - 40.0, 420.0, 480.0)
+	var h := clampf(size.y - 40.0, 420.0, 560.0)
 	return Rect2((size.x - w) * 0.5, (size.y - h) * 0.5, w, h)
 
 func close_x_rect() -> Rect2:
@@ -128,19 +139,24 @@ func quality_rect(index: int) -> Rect2:
 	var pad := 18.0
 	var gap := 10.0
 	var bw := (p.size.x - pad * 2.0 - gap * 2.0) / 3.0
-	return Rect2(p.position.x + pad + index * (bw + gap), p.position.y + 122.0, bw, 58.0)
+	return Rect2(p.position.x + pad + index * (bw + gap), p.position.y + 116.0, bw, 54.0)
 
 func scale_track_rect() -> Rect2:
 	var p := panel_rect()
-	return Rect2(p.position.x + 34.0, p.position.y + 274.0, p.size.x - 68.0, 14.0)
+	return Rect2(p.position.x + 34.0, p.position.y + 242.0, p.size.x - 68.0, 14.0)
 
 func distance_track_rect() -> Rect2:
 	var p := panel_rect()
-	return Rect2(p.position.x + 34.0, p.position.y + 378.0, p.size.x - 68.0, 14.0)
+	return Rect2(p.position.x + 34.0, p.position.y + 326.0, p.size.x - 68.0, 14.0)
+
+# Distant Tree LOD toggle button (right side of its row).
+func lod_toggle_rect() -> Rect2:
+	var p := panel_rect()
+	return Rect2(p.end.x - 18.0 - 132.0, p.position.y + 398.0, 132.0, 52.0)
 
 func close_button_rect() -> Rect2:
 	var p := panel_rect()
-	return Rect2(p.position.x + 18.0, p.end.y - 76.0, p.size.x - 36.0, 58.0)
+	return Rect2(p.position.x + 18.0, p.end.y - 70.0, p.size.x - 36.0, 54.0)
 
 # ---------- input: touch and mouse handled the same way ----------
 
@@ -209,6 +225,9 @@ func _pointer_down(index: int, pos: Vector2) -> void:
 		_drag = "distance"
 		_set_distance_from_x(pos.x)
 		return
+	if lod_toggle_rect().has_point(pos):
+		set_distant_tree_lod(not bool(settings.get("distant_tree_lod", true)))
+		return
 
 func _pointer_move(pos: Vector2) -> void:
 	if _drag == "scale":
@@ -257,6 +276,8 @@ func _update_hover(_old: String, pos: Vector2) -> void:
 			h = "close"
 		elif close_button_rect().has_point(pos):
 			h = "close_btn"
+		elif lod_toggle_rect().has_point(pos):
+			h = "lod"
 		else:
 			for i in 3:
 				if quality_rect(i).has_point(pos):
@@ -290,7 +311,7 @@ func _draw() -> void:
 	draw_style_box(_sb_btn_on if _hover_button == "close" else _sb_btn, cx)
 	_draw_center(font, "X", cx, 24, Color(1, 1, 1, 0.96))
 	# Graphics quality.
-	_draw_left(font, "Graphics quality", Vector2(left, p.position.y + 102.0), 21, Color(1, 1, 1, 0.9))
+	_draw_left(font, "Graphics quality", Vector2(left, p.position.y + 100.0), 21, Color(1, 1, 1, 0.9))
 	var qi := int(settings.get("quality", 2))
 	for i in 3:
 		var r := quality_rect(i)
@@ -300,16 +321,25 @@ func _draw() -> void:
 			Color(0.12, 0.09, 0.05) if on else Color(1, 1, 1, 0.92))
 	# Render scale.
 	var scale_pct := int(round(float(settings.get("render_scale", 1.0)) * 100.0))
-	_draw_left(font, "Render scale", Vector2(left, p.position.y + 230.0), 21, Color(1, 1, 1, 0.9))
-	_draw_right(font, "%d%%" % scale_pct, Vector2(p.end.x - 18.0, p.position.y + 230.0), 21, Color(1.0, 0.94, 0.78))
+	_draw_left(font, "Render scale", Vector2(left, p.position.y + 218.0), 21, Color(1, 1, 1, 0.9))
+	_draw_right(font, "%d%%" % scale_pct, Vector2(p.end.x - 18.0, p.position.y + 218.0), 21, Color(1.0, 0.94, 0.78))
 	_draw_slider(scale_track_rect(), float(settings.get("render_scale", 1.0)),
 		GameSettings.RENDER_SCALE_MIN, GameSettings.RENDER_SCALE_MAX)
 	# Render distance.
 	var dist := int(round(float(settings.get("render_distance", 180.0))))
-	_draw_left(font, "Render distance", Vector2(left, p.position.y + 334.0), 21, Color(1, 1, 1, 0.9))
-	_draw_right(font, "%d m" % dist, Vector2(p.end.x - 18.0, p.position.y + 334.0), 21, Color(1.0, 0.94, 0.78))
+	_draw_left(font, "Render distance", Vector2(left, p.position.y + 302.0), 21, Color(1, 1, 1, 0.9))
+	_draw_right(font, "%d m" % dist, Vector2(p.end.x - 18.0, p.position.y + 302.0), 21, Color(1.0, 0.94, 0.78))
 	_draw_slider(distance_track_rect(), float(settings.get("render_distance", 180.0)),
 		GameSettings.RENDER_DISTANCE_MIN, GameSettings.RENDER_DISTANCE_MAX)
+	# Distant Tree LOD: trees only (ON = far trees use the far LOD, OFF = full model at any distance).
+	var tree_lod_on := bool(settings.get("distant_tree_lod", true))
+	_draw_left(font, "Distant Tree LOD", Vector2(left, p.position.y + 376.0), 21, Color(1, 1, 1, 0.9))
+	_draw_left(font, "ON: far trees simplified   OFF: full model", Vector2(left, p.position.y + 404.0), 14, Color(1, 1, 1, 0.62))
+	var lod_r := lod_toggle_rect()
+	var lod_hover := _hover_button == "lod"
+	draw_style_box(_sb_btn_on if tree_lod_on or lod_hover else _sb_btn, lod_r)
+	_draw_center(font, "ON" if tree_lod_on else "OFF", lod_r, 23,
+		Color(0.12, 0.09, 0.05) if tree_lod_on else Color(1, 1, 1, 0.94))
 	# Close button at the bottom.
 	var cb := close_button_rect()
 	draw_style_box(_sb_btn_on if _hover_button == "close_btn" else _sb_btn, cb)

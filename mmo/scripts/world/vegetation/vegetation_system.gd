@@ -17,8 +17,9 @@ const TREE_SCENE_PATH := "res://scenes/vegetation/tree.tscn"
 const MAX_TRIES_FACTOR := 70
 const SE_FOREST_SHARE := 0.36			# part of all trees that stands in the Great Forest
 
-@export var view_distance := 280.0		# chunk and per-tree draw distance
-@export var lod_distance := 48.0		# near detail ends / far LOD starts
+@export var view_distance := 300.0		# chunk and per-tree draw distance
+@export var lod_distance := 70.0		# near detail ends / far LOD starts
+var distant_tree_lod := true			# graphics setting "Distant Tree LOD"
 @export var min_gap_forest := 3.0
 @export var min_gap_open := 3.8
 
@@ -109,14 +110,27 @@ func remove_tree(tree: TreeObject) -> void:
 	if is_instance_valid(tree):
 		tree.remove_object()
 
+# Graphics setting "Distant Tree LOD" (trees only):
+#   ON  = far trees switch to the cheap FarLOD after lod_distance (normal behaviour)
+#   OFF = every drawn tree keeps its full-detail model; tree chunks reach the camera far plane
+func set_distant_tree_lod(enabled: bool) -> void:
+	distant_tree_lod = enabled
+	for tr in trees:
+		tr.set_distant_lod(enabled)
+	_update_visibility_now()
+
 # Hide far tree chunks and show near chunks (called a few times per second).
 # Hidden chunks also switch their trees' collision off (no distant physics work).
-func update_visibility(cam_pos: Vector3) -> void:
+# `max_dist` is the camera far plane: with Distant Tree LOD OFF, trees stay drawn to it.
+func update_visibility(cam_pos: Vector3, max_dist := 0.0) -> void:
+	var reach := view_distance
+	if not distant_tree_lod and max_dist > 0.0:
+		reach = maxf(view_distance, max_dist)
 	for key in chunks:
 		var c: Node3D = chunks[key]
 		var ctr: Vector3 = _chunk_centers[key]
 		var d := Vector2(cam_pos.x - ctr.x, cam_pos.z - ctr.z).length()
-		var on := d <= view_distance + chunk_size * 0.75
+		var on := d <= reach + chunk_size * 0.75
 		if _chunk_on.get(key, true) == on and c.visible == on:
 			continue
 		c.visible = on
@@ -135,7 +149,7 @@ func _process(delta: float) -> void:
 func _update_visibility_now() -> void:
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam != null:
-		update_visibility(cam.global_position)
+		update_visibility(cam.global_position, cam.far)
 
 # --- placement -------------------------------------------------------------
 
@@ -162,12 +176,13 @@ func _add_tree(scene: PackedScene, rng: RandomNumberGenerator, p: Vector2, in_fo
 		span = 5
 	elif kind == 2:
 		first = 10
-		span = 2
+		span = 5		# 2 ancient models + 3 extra twisted trees from nature_pack
 	model = first + rng.randi() % span
 	var tree := scene.instantiate() as TreeObject
 	tree.name = "Tree_%d" % made
 	tree.variant = kind
 	tree.model_index = model
+	tree.tint_index = rng.randi() % TreeObject.TINTS.size()
 	var s := rng.randf_range(0.80, 1.30)
 	if kind == 2:
 		s *= rng.randf_range(0.62, 0.86)	# big ancient trees stay in proportion

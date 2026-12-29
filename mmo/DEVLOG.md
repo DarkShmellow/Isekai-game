@@ -774,3 +774,71 @@ web-research only here (no file or shell tools), so all work was done directly.
 - Player can still walk into the sea; no swim system. Deep sea is 11 m below sea level.
 - No buildings, NPCs, gameplay or mechanics were added (per scope). The village is
   unchanged, only its terrain height moved with the new terrain (spawn y 13.91 m).
+
+## World Visual Overhaul 001 — high-end anime fantasy art direction (update 11, 29 Dec 2026)
+
+### What was done
+
+- **Assets imported** (`Assets/nature_pack/`, 93 files, 32.6 MB, Quaternius Stylized Nature MegaKit Standard, CC0):
+  bushes (`Bush_Common`, `Bush_Common_Flowers`), flowers (`Flower_3/4_*`), ferns/plants
+  (`Fern_1`, `Plant_1*`, `Plant_7*`), clovers, mushrooms (`Mushroom_Common`, `Mushroom_Laetiporus`),
+  tall grass (`Grass_*`), rounded rocks and slabs (`Rock_Medium_1..3`, `RockPath_*`, `Pebble_*`)
+  and extra twisted trees (`TwistedTree_3/4/5`, `DeadTree_1`). All imported headless (`--import`),
+  checked for scale, materials and Godot 4.8 load; the existing `Assets/nature_trees` tree pack
+  was kept and extended with the 5 new tree models.
+- **Anime Toon Shader (Free) by Francisco Cidade, CC0** (`shaders/anime/anime.gdshader`,
+  `anime_outline.gdshader`, copied unchanged + LICENSE/CREDIT): base cel shading, rim, highlights and
+  inverted-hull ink outline for bark and rocks.
+- **Toon Look Free**: NOT downloadable any more (itch page: pack restricted by the author and
+  folded into the paid Toon Shader Suite; `/purchase` 404). Credit to heyheythere/CC BY 4.0 is in
+  `CREDITS.md`. Its look direction (cel bands, rim, outlines, stylized water/wind) was rebuilt in
+  our own shaders instead: `shaders/world/{terrain_anime,foliage_wind,grass_anime,water_anime,sky_anime,outline_alpha}.gdshader`.
+- **Chosen approach**: one shader system, no duplicates. `scripts/visual/anime_style.gd` is the
+  single material factory (cache + palette + `build_sky_and_lights`): cel materials with cool
+  violet-blue shadows and one outline pass (inverted hull, fading with distance; alpha cut-out
+  outline for leaf cards). No screen-space outline (would outline sky and everything else).
+- **Terrain**: same chunks/heights/collision; material swapped to `terrain_anime` (painterly colour
+  drifts and dabs, tiled detail daubs, soft cel-banded sun, cool shade, sky rim); sand only near sea.
+- **Grass**: new `GrassField` (`scripts/visual/grass_field.gd`, `grass_cluster_mesh.gd`): curved
+  blades in 3 green shades and 3 heights, MultiMesh clusters in 12 m tiles around the camera,
+  wind and sun rim in `grass_anime`. `GroundCover` (`scripts/visual/ground_cover.gd`): flowers,
+  ferns, plants, clovers, mushrooms, wispy tall grass, bushes in 16 m MultiMesh tiles.
+  Draw distance 46 m (30 m on mobile); 4 grass tiles / 2 cover tiles per update; far tiles freed.
+- **Trees**: 15 models x 3 tints; anime bark, `foliage_wind` cel leaves with wind, alpha cut-out
+  outline fading 14-46 m; FarLOD dome (broadleaf/ancient) or cone (pine) in painted green;
+  `lod_distance` 70 m, `view_distance` 300 m. Twisted trees and bushes use the green leaf sheet
+  (red autumn sheet looked wrong in green forests; `RED_LEAF_OVERRIDE` flag keeps the option).
+- **Rocks**: 9 pack models x 4 tints (rounded boulders, slabs, pebbles), anime cel + outline,
+  mesh centred on its position with base on the ground, convex hull collision (<= 56 points) from
+  the real vertices; 60 % boulders / 40 % slabs, 10 % of boulders are large formations (2.8-5.0x).
+- **Sky/light**: painted gradient sky with sun halo and drifting cumulus (`sky_anime`), warm sun
+  with shadows + cool shadowless fill light (`world.fill_light`), ambient/glow/fog/tonemap in
+  `build_sky_and_lights`.
+- **New setting: Distant Tree LOD** (`game_settings.gd` key `distant_tree_lod`, default ON;
+  `settings_menu.gd` toggle row above Close; `world.set_distant_tree_lod` ->
+  `vegetation_system.set_distant_tree_lod` -> `tree_object.set_distant_lod`). ON: far trees switch
+  to FarLOD after 70 m. OFF: `near_node.visibility_range_end = 0`, `far_lod.visible = false`, tree
+  chunk reach = `max(view_distance, camera.far)`. Rocks, terrain, grass, cover untouched. Saved and
+  restored with the other settings; independent of the Low/Medium/High preset buttons.
+- **Visual test area**: `scenes/visual_test/visual_test.tscn` + `scripts/visual/visual_test_area.gd`
+  (own ground with hill, path, rock top, pond and stream, 9 trees, rock formations, dense grass,
+  flowers/bushes/ferns/mushrooms, sun and shadows). Tools: `tools/capture_visual_test.gd`,
+  `tools/capture_view.gd`, `tools/make_ground_detail.py`.
+- **Docs**: new `CREDITS.md`; `README.md` section; screenshots in `docs/screenshots/` regenerated
+  (software Vulkan, Forward Mobile).
+
+### Numbers
+
+- Tests `tests/test_foundation.gd --fixed-fps 60`: **458 passed, 0 failed**, exit 0.
+- Patch v11 built with `tools/make_mmo_patch.sh 11` (exclude filter unchanged: `Assets/mazat/*,tests/*,tools/*,docs/*`, so `Assets/nature_pack` and the new shaders go into the patch). `version.json` bumped to 11 (`World_Visual_Overhaul_001`).
+
+### Not verified / known issues
+
+- No phone and no real GPU here. Screenshots come from software Vulkan (Mesa llvmpipe, Forward
+  Mobile renderer) on Linux: grass/cover tiles, shadows, outlines, water, sky and the settings
+  panel were seen only in those images. Real phone FPS and look are NOT verified.
+- Grass and ground cover are decorative (no collision). On mobile they draw to 30 m.
+- Distant tree chunks reach further with Distant Tree LOD OFF (up to the camera far plane), so
+  the far view is heavier in that mode (intended: full detail).
+- Toon Look Free pack not included (restricted by its author).
+- The visual test area is a dev scene only; it is not reachable in normal play.

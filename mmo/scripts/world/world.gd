@@ -1,14 +1,18 @@
 class_name World
 extends Node3D
-# The playable world (World Prototype 002): a great island of 6.4 km surrounded by water,
-# with separate systems that never merge into each other:
-#   Terrain      - chunked organic island ground with grass/rock materials (terrain.gd)
-#   WorldWater   - ocean water plane around the island (water.gd)
+# The playable world (World Prototype 002 + World Visual Overhaul 001): a great island
+# of 6.4 km surrounded by water, with separate systems that never merge into each other:
+#   Terrain      - chunked organic island ground with anime grass/rock materials (terrain.gd)
+#   WorldWater   - stylized anime sea around the island (water.gd)
 #   WorldStreams - stream water ribbons along the carved waterways (streams.gd)
 #   WorldSites   - central black tower placeholder + future settlement sites (world_sites.gd)
 #   VegetationSystem - independent tree objects using the tree asset pack
 #   EnvironmentObjectSystem - independent rock objects (scripts/world/environment_objects/)
+#   GrassField   - wind-swept anime grass tiles around the player (scripts/visual/grass_field.gd)
+#   GroundCover  - flowers, ferns, bushes, mushrooms around the player (scripts/visual/ground_cover.gd)
 #   Village      - the existing village prototype, unchanged, at WorldLayout.VILLAGE_SITE
+# Visual direction: scripts/visual/anime_style.gd (cel shading, cool violet shade, ink
+# outlines on trees and rocks, warm sun and painted sky).
 # Everything is deterministic for a given world_seed, so the same seed gives the same map.
 
 @export var world_seed := 20261225
@@ -26,9 +30,13 @@ var streams: WorldStreams
 var sites: WorldSites
 var vegetation: VegetationSystem
 var env_objects: EnvironmentObjectSystem
+var grass: GrassField
+var ground_cover: GroundCover
 var village: Village
 var sun: DirectionalLight3D
+var fill_light: DirectionalLight3D
 var world_environment: WorldEnvironment
+var distant_tree_lod := true	# graphics setting "Distant Tree LOD" (ON = far trees use the far LOD)
 var kill_y := -25.0		# players below this height go back to the spawn point
 
 func _ready() -> void:
@@ -39,6 +47,8 @@ func _ready() -> void:
 	_build_sites()
 	_build_vegetation()
 	_build_environment_objects()
+	_build_grass()
+	_build_ground_cover()
 	_build_village()
 
 func get_spawn_position() -> Vector3:
@@ -48,40 +58,19 @@ func ground_height(x: float, z: float) -> float:
 	return terrain.height_at(x, z)
 
 func _build_sky_and_sun() -> void:
-	sun = DirectionalLight3D.new()
-	sun.name = "Sun"
-	sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
-	sun.light_energy = 1.25
-	sun.light_color = Color(1.0, 0.96, 0.88)
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 90.0
-	add_child(sun)
+	# Warm sun, cool fill light, painted anime fantasy sky and graded environment.
+	# Shared with the visual test area: see AnimeStyle.build_sky_and_lights.
+	var rig: Dictionary = AnimeStyle.build_sky_and_lights(self)
+	sun = rig["sun"] as DirectionalLight3D
+	fill_light = rig["fill"] as DirectionalLight3D
+	world_environment = rig["world_environment"] as WorldEnvironment
 
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.20, 0.42, 0.82)
-	sky_mat.sky_horizon_color = Color(0.72, 0.83, 0.94)
-	sky_mat.sky_curve = 0.12
-	sky_mat.ground_bottom_color = Color(0.18, 0.30, 0.38)
-	sky_mat.ground_horizon_color = Color(0.72, 0.83, 0.94)
-	sky_mat.sun_angle_max = 18.0
-	sky_mat.sun_curve = 0.08
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-
-	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.70, 0.82, 0.94)
-	env.fog_density = 0.003
-	env.fog_sky_affect = 0.15
-	world_environment = WorldEnvironment.new()
-	world_environment.name = "WorldEnvironment"
-	world_environment.environment = env
-	add_child(world_environment)
+# Graphics setting "Distant Tree LOD": ON = automatic far LOD for trees; OFF = every
+# drawn tree keeps its full-detail model. Other LOD systems (rocks, terrain) are not changed.
+func set_distant_tree_lod(enabled: bool) -> void:
+	distant_tree_lod = enabled
+	if vegetation != null:
+		vegetation.set_distant_tree_lod(enabled)
 
 func _build_terrain() -> void:
 	terrain = Terrain.new()
@@ -122,6 +111,18 @@ func _build_environment_objects() -> void:
 	env_objects.name = "EnvironmentObjects"
 	add_child(env_objects)
 	env_objects.build(terrain, sites, world_seed + 29, rock_count)
+
+func _build_grass() -> void:
+	grass = GrassField.new()
+	grass.name = "GrassField"
+	add_child(grass)
+	grass.build(terrain)
+
+func _build_ground_cover() -> void:
+	ground_cover = GroundCover.new()
+	ground_cover.name = "GroundCover"
+	add_child(ground_cover)
+	ground_cover.build(terrain, world_seed + 53)
 
 func _build_village() -> void:
 	village = Village.new()

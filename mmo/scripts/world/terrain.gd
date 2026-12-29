@@ -35,16 +35,16 @@ const STREAM_BANK := 7.0			# width of the bank rise beside the water
 const STREAM_STEP := 6.0			# sample spacing along a stream
 
 # Ground palette (final environment materials, easy to recolour later).
-const COLOR_GRASS_LUSH := Color(0.17, 0.40, 0.14)
-const COLOR_GRASS_MEADOW := Color(0.30, 0.50, 0.17)
-const COLOR_GRASS_DRY := Color(0.48, 0.54, 0.25)
-const COLOR_FOREST_FLOOR := Color(0.14, 0.28, 0.11)
-const COLOR_SOIL := Color(0.38, 0.30, 0.19)
-const COLOR_ROCK := Color(0.42, 0.41, 0.38)
-const COLOR_CLIFF := Color(0.33, 0.31, 0.28)
-const COLOR_ALPINE := Color(0.50, 0.49, 0.46)
-const COLOR_SAND := Color(0.68, 0.62, 0.45)
-const COLOR_SEABED := Color(0.20, 0.30, 0.28)
+const COLOR_GRASS_LUSH := Color(0.23, 0.55, 0.18)
+const COLOR_GRASS_MEADOW := Color(0.42, 0.66, 0.22)
+const COLOR_GRASS_DRY := Color(0.66, 0.70, 0.31)
+const COLOR_FOREST_FLOOR := Color(0.18, 0.36, 0.15)
+const COLOR_SOIL := Color(0.52, 0.39, 0.25)
+const COLOR_ROCK := Color(0.57, 0.55, 0.54)
+const COLOR_CLIFF := Color(0.46, 0.43, 0.42)
+const COLOR_ALPINE := Color(0.72, 0.70, 0.69)
+const COLOR_SAND := Color(0.86, 0.80, 0.61)
+const COLOR_SEABED := Color(0.24, 0.41, 0.42)
 
 # Black placeholder at the exact map centre (future tower site).
 const COLOR_TOWER_BLACK := Color(0.025, 0.025, 0.028)
@@ -87,7 +87,7 @@ var _grid := PackedFloat32Array()		# (cells + 1)^2 final heights
 var _cliff_grid := PackedFloat32Array()	# 0..1 cliff zone mask per grid point
 var _stream_dist := PackedFloat32Array()	# distance to nearest stream centre per grid point
 var _built := false
-var _terrain_mat: StandardMaterial3D
+var _terrain_mat: ShaderMaterial
 var _vis_timer := 0.0
 
 func _ready() -> void:
@@ -217,8 +217,8 @@ func ground_color(x: float, z: float, h: float, normal_y: float) -> Color:
 	c = c.lerp(COLOR_ROCK, smoothstep(0.42, 0.72, slope))
 	c = c.lerp(COLOR_CLIFF, smoothstep(0.85, 1.5, slope) * 0.85)
 	c = c.lerp(COLOR_ALPINE, smoothstep(88.0, 126.0, h) * 0.8)
-	# Sand at the shore, darker sea bed under water.
-	c = c.lerp(COLOR_SAND, (1.0 - smoothstep(0.5, 2.4, h)) * 0.85)
+	# Sand only in a narrow band at the sea shore, darker sea bed under water.
+	c = c.lerp(COLOR_SAND, (1.0 - smoothstep(0.25, 1.15, h)) * 0.85)
 	if h < sea_level:
 		c = c.lerp(COLOR_SEABED, smoothstep(0.0, -4.0, h) * 0.75)
 	# Existing village dirt roads and plaza.
@@ -819,15 +819,10 @@ func _sample_grid_array(arr: PackedFloat32Array, x: float, z: float) -> float:
 
 func _build_chunks() -> void:
 	chunks_per_side = cells / chunk_cells
-	_terrain_mat = StandardMaterial3D.new()
-	_terrain_mat.vertex_color_use_as_albedo = true
-	_terrain_mat.vertex_color_is_srgb = true
-	_terrain_mat.roughness = 0.95
-	_terrain_mat.metallic_specular = 0.12
+	# Anime fantasy ground material (World Visual Overhaul 001): vertex colours + detail
+	# daubs + soft cel-banded sunlight and cool shade. See scripts/visual/anime_style.gd.
 	var tex := load(GROUND_TEXTURE_PATH) as Texture2D
-	if tex != null:
-		_terrain_mat.albedo_texture = tex
-		_terrain_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_terrain_mat = AnimeStyle.terrain_material(tex)
 	for cz in chunks_per_side:
 		for cx in chunks_per_side:
 			var chunk := _build_chunk(cx, cz)

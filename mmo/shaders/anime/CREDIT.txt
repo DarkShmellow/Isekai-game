@@ -1,0 +1,9 @@
+anime.gdshader and anime_outline.gdshader
+Author: Francisco Cidade (fcidade.com, fcidade.itch.io)
+Pack: "Anime Toon Shader for Godot (Free)"
+Source: https://fcidade.itch.io/anime-godot-shader-free
+License: CC0 1.0 Universal (public domain, see LICENSE.txt). Credit is appreciated.
+
+These two files are copied unchanged from the free pack.
+The world shaders in res://shaders/world/ that build on the same cel shading ideas
+(foliage_wind, grass_anime, terrain_anime, water_anime) are part of this project.
