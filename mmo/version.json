@@ -1,9 +1,9 @@
 {
-  "version": 11,
+  "version": 12,
   "date": "2026-12-29",
-  "commit": "World_Visual_Overhaul_001",
-  "note": "World Visual Overhaul 001: high-end anime fantasy art direction. Anime cel shaders (Anime Toon Shader Free, CC0) with one ink-outline system and project shaders for terrain, curved-blade grass, wind-swept foliage, painted sea/streams and painted sky; painted terrain ground with detail variation; new GrassField and GroundCover systems (curved grass blades, flowers, ferns, bushes, mushrooms, tall grass from the Quaternius Stylized Nature MegaKit Standard, CC0); 15 tree models x 3 leaf tints with domed/cone FarLOD; 9 rounded rock models with convex hull collision and large rock formations; warm sun + cool fill light; new setting Distant Tree LOD (ON = far trees simplified after 70 m, OFF = trees keep full-detail models at any distance; trees only); visual test area scene.",
-  "pck": "updates/v11.pck",
-  "pck_sha256": "19926a1aefc8350699819533642d87dbb22e0a8c7b07622e9814bf88c2fdbb7e",
-  "pck_size": 27433588
+  "commit": "World_City_Update_001",
+  "note": "World City Update 001: the first fantasy city \"Aurelia\" around the central black circle (ring city, about twice the circle size: royal castle, 6 noble estates, 12 houses, 6 shops, 2 inns, 4 workshops, 2 guardhouses, 8 market stalls, 4 gatehouses and a solid defensive wall, 24 street lamps, fountain, gardens; 34 varied buildings with doors and interiors). Portal placeholder structure south of the city (no teleport, no dungeon). City life: 20 NPCs on the existing Villager system. Environmental cleanup: no grass or cover in the black circle, the city, the portal or inside buildings; no trees/rocks in the city or portal clearing. Updater: removed the old 20-second fixed check time limit; no request has a fixed total time limit.",
+  "pck": "updates/v12.pck",
+  "pck_sha256": "3646eb3b6bedee6725b87e72cf895c195aad66e53d2e3ac28060a2c6b81225f3",
+  "pck_size": 27509856
 }

@@ -764,12 +764,15 @@ func _setup_pads() -> void:
 		var c: Vector2 = p["center"]
 		var h := _sample_grid(c.x, c.y)
 		var min_h := sea_level + 4.5
-		if p["id"] == "tower":
+		if p["id"] == "tower" or p["id"] == "city":
 			min_h = sea_level + 6.0
 		elif p["id"] != "village":
 			min_h = sea_level + 4.5
 		var pad: Dictionary = (p as Dictionary).duplicate()
 		pad["height"] = maxf(h, min_h)
+		# The city ground is exactly as high as the tower pad: same centre, no step.
+		if p["id"] == "city":
+			pad["height"] = pad_height("tower")
 		pads.append(pad)
 	_spawn_height = pad_height("village")
 	var n := cells + 1

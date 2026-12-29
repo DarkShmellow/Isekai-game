@@ -79,7 +79,10 @@ func is_settlement_reserved(x: float, z: float) -> bool:
 	return false
 
 # True where trees, rocks and other objects must not spawn.
+# Also true in the first fantasy city ring and in the portal clearing.
 func is_reserved(x: float, z: float) -> bool:
+	if CityLayout.is_reserved(x, z):
+		return true
 	return is_tower_reserved(x, z) or is_settlement_reserved(x, z)
 
 func site_named(site_id: String) -> Dictionary:

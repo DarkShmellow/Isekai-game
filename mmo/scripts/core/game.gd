@@ -20,6 +20,7 @@ var _hint_base := ""					# hint text without the current target
 var _interactables: Array[Node] = []	# doors and villagers (group "interactable")
 var _target: Node = null				# usable thing or person in reach of the player
 var village_life: VillageLife			# villagers, path planner and their daily loop
+var city_life: CityLife					# city people (same Villager system, city path graph)
 
 func _ready() -> void:
 	_spawn = world.get_spawn_position()
@@ -53,8 +54,15 @@ func _ready() -> void:
 	add_child(village_life)
 	village_life.npcs_ready.connect(_refresh_interactables)
 	village_life.setup(world, player)
+	# City people (World City Update 001): guards, merchants, workers and citizens.
+	# Same Villager class and same daily loop, only a city path graph.
+	city_life = CityLife.new()
+	city_life.name = "CityLife"
+	add_child(city_life)
+	city_life.npcs_ready.connect(_refresh_interactables)
+	city_life.setup(world, player)
 	_interactables = get_tree().get_nodes_in_group("interactable")
-	print("ISEKAI_READY spawn=", _spawn, " touch=", _use_touch, " npcs=", village_life.npcs.size())
+	print("ISEKAI_READY spawn=", _spawn, " touch=", _use_touch, " npcs=", village_life.npcs.size() + city_life.npcs.size())
 
 func _physics_process(_delta: float) -> void:
 	# Safety net: a player who falls out of the world goes back to the spawn point.

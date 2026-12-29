@@ -181,15 +181,16 @@ func _destination_door() -> VillageDoor:
 	return null
 
 # The door of the house whose inside we stand in, or null when we are outside.
+# Works for the village houses and for the city buildings (both have width and depth).
 func _house_door_here() -> VillageDoor:
 	for d in doors:
 		if d == null or d.get_parent() == null:
 			continue
-		var house := d.get_parent() as VillageHouse
-		if house == null:
+		var house := d.get_parent() as Node3D
+		if house == null or not ("width" in house) or not ("depth" in house):
 			continue
 		var local := house.to_local(global_position)
-		if absf(local.x) < house.width * 0.5 - 0.15 and absf(local.z) < house.depth * 0.5 - 0.15:
+		if absf(local.x) < float(house.get("width")) * 0.5 - 0.15 and absf(local.z) < float(house.get("depth")) * 0.5 - 0.15:
 			return d
 	return null
 

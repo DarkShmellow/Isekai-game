@@ -33,14 +33,16 @@ var points: Array[Vector3] = []
 var names: PackedStringArray = PackedStringArray()
 
 var _astar := AStar3D.new()
-var _village: Village
+var _village: Node3D				# owns `markers` and `terrain` (Village or City)
 var _edges := 0
 var _edge_pairs: Array[Vector2i] = []	# [i, j] of every link, for tests
 var _space: PhysicsDirectSpaceState3D	# physics space used for all clearance queries
 var _shape: CapsuleShape3D				# body capsule for clearance queries
 var _exclude: Array[RID] = []			# doors (and the player) that never block
 
-func build(village: Village, exclude_rids: Array[RID] = []) -> void:
+# `anchor_keys` replaces the village anchor list when `add_defaults` is false (the
+# city passes its own markers and its own street helper nodes).
+func build(village: Node3D, exclude_rids: Array[RID] = [], anchor_keys: PackedStringArray = PackedStringArray(), add_defaults := true) -> void:
 	_village = village
 	points.clear()
 	names = PackedStringArray()
@@ -56,23 +58,25 @@ func build(village: Village, exclude_rids: Array[RID] = []) -> void:
 	_shape.radius = BODY_RADIUS
 	_shape.height = BODY_HEIGHT
 	_space = village.get_world_3d().direct_space_state
-	# 1. named anchor nodes from the village markers
-	for key in ANCHOR_KEYS:
+	# 1. named anchor nodes from the markers
+	var keys: PackedStringArray = ANCHOR_KEYS if add_defaults else anchor_keys
+	for key in keys:
 		if village.markers.has(key):
 			_add_node(key, village.markers[key] as Vector3)
-	# 2. helper nodes: two rings around the plaza, a few points on the roads
-	for k in 8:
-		var a := deg_to_rad(float(k) * 45.0)
-		_add_local("ring_4_%d" % k, cos(a) * 4.8, sin(a) * 4.8)
-		_add_local("ring_8_%d" % k, cos(a) * 8.5, sin(a) * 8.5)
-	_add_local("road_north_mid", -1.0, -16.5)
-	_add_local("road_south_mid", 0.0, 12.0)
-	_add_local("road_farm", 2.5, 17.5)
-	_add_local("plaza_mid", 0.0, 3.0)
-	# two helper points on the open ground between the inn, the blacksmith and the
-	# two-storey house (city block gap), so the new house door connects to the graph
-	_add_local("house_6_junction", -8.0, 11.5)
-	_add_local("house_6_path", -13.5, 11.9)
+	if add_defaults:
+		# 2. helper nodes: two rings around the plaza, a few points on the roads
+		for k in 8:
+			var a := deg_to_rad(float(k) * 45.0)
+			_add_local("ring_4_%d" % k, cos(a) * 4.8, sin(a) * 4.8)
+			_add_local("ring_8_%d" % k, cos(a) * 8.5, sin(a) * 8.5)
+		_add_local("road_north_mid", -1.0, -16.5)
+		_add_local("road_south_mid", 0.0, 12.0)
+		_add_local("road_farm", 2.5, 17.5)
+		_add_local("plaza_mid", 0.0, 3.0)
+		# two helper points on the open ground between the inn, the blacksmith and the
+		# two-storey house (city block gap), so the new house door connects to the graph
+		_add_local("house_6_junction", -8.0, 11.5)
+		_add_local("house_6_path", -13.5, 11.9)
 	# 3. edges: the whole body must fit along the line
 	var n := points.size()
 	for i in n:
@@ -187,7 +191,7 @@ func _add_node(node_name: String, world_pos: Vector3) -> void:
 func _add_local(node_name: String, lx: float, lz: float) -> void:
 	var gx := _village.position.x + lx
 	var gz := _village.position.z + lz
-	var ly := _village.terrain.height_at(gx, gz)
+	var ly: float = _village.terrain.height_at(gx, gz)
 	var w := _village.to_global(Vector3(lx, ly, lz))
 	_add_node(node_name, Vector3(w.x, _village.terrain.height_at(w.x, w.z), w.z))
 
@@ -196,7 +200,7 @@ func _add_local(node_name: String, lx: float, lz: float) -> void:
 func _ground(p: Vector3) -> Vector3:
 	if _village == null or _village.terrain == null:
 		return p
-	var ty := _village.terrain.height_at(p.x, p.z)
+	var ty: float = _village.terrain.height_at(p.x, p.z)
 	return Vector3(p.x, p.y if p.y > ty + 0.25 else ty, p.z)
 
 func _xz_dist(a: Vector3, b: Vector3) -> float:

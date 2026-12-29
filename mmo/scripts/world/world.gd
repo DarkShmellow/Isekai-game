@@ -33,6 +33,8 @@ var env_objects: EnvironmentObjectSystem
 var grass: GrassField
 var ground_cover: GroundCover
 var village: Village
+var city: City
+var portal: PortalStructure
 var sun: DirectionalLight3D
 var fill_light: DirectionalLight3D
 var world_environment: WorldEnvironment
@@ -45,11 +47,13 @@ func _ready() -> void:
 	_build_water()
 	_build_streams()
 	_build_sites()
+	_build_village()
+	_build_city()
 	_build_vegetation()
 	_build_environment_objects()
 	_build_grass()
 	_build_ground_cover()
-	_build_village()
+	_build_portal()
 
 func get_spawn_position() -> Vector3:
 	return terrain.spawn_position()
@@ -116,13 +120,34 @@ func _build_grass() -> void:
 	grass = GrassField.new()
 	grass.name = "GrassField"
 	add_child(grass)
-	grass.build(terrain)
+	grass.build(terrain, Callable(self, "_ground_blocked"))
 
 func _build_ground_cover() -> void:
 	ground_cover = GroundCover.new()
 	ground_cover.name = "GroundCover"
 	add_child(ground_cover)
-	ground_cover.build(terrain, world_seed + 53)
+	ground_cover.build(terrain, world_seed + 53, Callable(self, "_ground_blocked"))
+
+# World rule (World City Update 001 cleanup): no grass, flowers, bushes or tall grass
+# inside the city, in the black circle, on the portal dais, inside buildings or on roads.
+func _ground_blocked(x: float, z: float) -> bool:
+	if city != null and city.blocks_ground(x, z):
+		return true
+	if village != null and village.blocks_ground(x, z):
+		return true
+	return false
+
+func _build_city() -> void:
+	city = City.new()
+	city.name = "City"
+	add_child(city)
+	city.build(terrain)
+
+func _build_portal() -> void:
+	portal = PortalStructure.new()
+	portal.name = "PortalPlaceholder"
+	add_child(portal)
+	portal.build(terrain, WorldLayout.PORTAL_SITE, 0.0)
 
 func _build_village() -> void:
 	village = Village.new()

@@ -81,6 +81,8 @@ var carts: Array[VillageCart] = []
 var fences: Array[VillageFence] = []
 var markers: Dictionary = {}		# name -> world position, for later NPC navigation
 var map_marks: Array = []		# [local Vector2, kind] used by the map preview tool
+var ground_blocks: Array = []	# [{c: Vector2 world centre, h: Vector2 half size, yaw: float radians}]
+	# footprints where no grass, flowers or ground cover may grow
 
 func build(t: Terrain) -> void:
 	terrain = t
@@ -94,6 +96,26 @@ func build(t: Terrain) -> void:
 	_build_farm()
 	_build_small_props()
 	_record_markers()
+
+# True inside a village building or prop footprint (World City Update 001 cleanup):
+# grass and ground cover never grow inside houses, the blacksmith, stalls or props.
+func blocks_ground(x: float, z: float) -> bool:
+	var p := Vector2(x, z)
+	for r in ground_blocks:
+		var d: Vector2 = p - (r["c"] as Vector2)
+		var yaw: float = float(r["yaw"])
+		var lx := d.x * cos(yaw) - d.y * sin(yaw)
+		var lz := d.x * sin(yaw) + d.y * cos(yaw)
+		var h: Vector2 = r["h"]
+		if absf(lx) <= h.x and absf(lz) <= h.y:
+			return true
+	return false
+
+func _add_ground_block(local: Vector2, half: Vector2, yaw_deg: float) -> void:
+	ground_blocks.append({
+		"c": Vector2(position.x + local.x, position.z + local.y),
+		"h": half + Vector2(0.45, 0.45), "yaw": deg_to_rad(yaw_deg),
+	})
 
 func get_marker(marker_name: String) -> Vector3:
 	return markers.get(marker_name, Vector3.ZERO)
@@ -128,6 +150,7 @@ func _build_houses() -> void:
 		house.interior_style = int(h["style"])
 		_add(house, pos, "house")
 		houses.append(house)
+		_add_ground_block(pos, Vector2(house.width * 0.5, house.depth * 0.5), float(h["yaw"]))
 
 func _build_two_storey() -> void:
 	for h in TWO_STOREY_PLAN:
@@ -137,10 +160,12 @@ func _build_two_storey() -> void:
 		house.roof_color = ROOF_COLORS[int(h["roof"])]
 		_add(house, pos, "house")
 		two_storey_houses.append(house)
+		_add_ground_block(pos, Vector2(house.width * 0.5, house.depth * 0.5), float(h["yaw"]))
 
 func _build_well() -> void:
 	well = _make(WELL_SCENE, WELL_POS, 0.0, "Well") as VillageWell
 	_add(well, WELL_POS, "well")
+	_add_ground_block(WELL_POS, Vector2(1.5, 1.5), 0.0)
 
 func _build_market() -> void:
 	for s in STALL_PLAN:
@@ -149,14 +174,17 @@ func _build_market() -> void:
 		stall.cloth_color = STALL_COLORS[int(s["cloth"])]
 		_add(stall, pos, "stall")
 		market_stalls.append(stall)
+		_add_ground_block(pos, Vector2(1.8, 1.3), float(s["yaw"]))
 
 func _build_blacksmith() -> void:
 	blacksmith = _make(BLACKSMITH_SCENE, BLACKSMITH_POS, BLACKSMITH_YAW, "Blacksmith") as VillageBlacksmith
 	_add(blacksmith, BLACKSMITH_POS, "smith")
+	_add_ground_block(BLACKSMITH_POS, Vector2(blacksmith.width * 0.5, blacksmith.depth * 0.5), BLACKSMITH_YAW)
 
 func _build_farm() -> void:
 	farm_plot = _make(FARM_SCENE, FARM_POS, 0.0, "FarmPlot") as VillageFarmPlot
 	_add(farm_plot, FARM_POS, "farm")
+	_add_ground_block(FARM_POS, Vector2(7.2, 5.2), 0.0)
 	# fence around the field (x 5..19, z 17..27), with a 2 m gate on the west side at z 21..23
 	var count := 0
 	for x in [6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0]:
@@ -183,12 +211,14 @@ func _build_small_props() -> void:
 		var bench := _make(BENCH_SCENE, pos, float(b["yaw"]), "Bench_%d" % i) as VillageBench
 		_add(bench, pos, "bench")
 		benches.append(bench)
+		_add_ground_block(pos, Vector2(1.0, 0.5), float(b["yaw"]))
 	i = 0
 	for pos in BARREL_POS:
 		i += 1
 		var barrel := _make(BARREL_SCENE, pos, float((i * 37) % 360), "Barrel_%d" % i) as VillageBarrel
 		_add(barrel, pos, "barrel")
 		barrels.append(barrel)
+		_add_ground_block(pos, Vector2(0.45, 0.45), 0.0)
 	i = 0
 	for c in CART_PLAN:
 		i += 1
@@ -196,6 +226,7 @@ func _build_small_props() -> void:
 		var cart := _make(CART_SCENE, pos, float(c["yaw"]), "Cart_%d" % i) as VillageCart
 		_add(cart, pos, "cart")
 		carts.append(cart)
+		_add_ground_block(pos, Vector2(1.7, 1.0), float(c["yaw"]))
 
 func _ground_local(local: Vector2) -> Vector3:
 	var y := terrain.height_at(position.x + local.x, position.z + local.y)

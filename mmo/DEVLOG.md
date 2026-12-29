@@ -866,3 +866,46 @@ kept the last good version (v10).
   stays local and out of the repo and zip.
 - Tests: `tests/test_foundation.gd --fixed-fps 60` -> 458 passed, 0 failed, exit 0.
 - Not tested: the new APK on a real Android phone, and the patch download on a slow link.
+
+## World City Update 001: first fantasy city + portal (29 Dec 2026)
+
+Backup tag before the work: `World_City_Update_001` (commit db0478c).
+
+### Built
+- **City "Aurelia"** (`scripts/world/city/city_layout.gd`, `city.gd`, `city_building.gd`): ring city
+  around the black circle, wall radius 200 m (footprint ~404 m = 2.02x the 200 m circle), clear
+  radius 114 m untouched. Terrain: new level pad `city` (radius 214, blend 55) at the exact tower
+  pad height; black circle disc unchanged. 34 buildings: 12 houses, 8 estates/townhouses, 6 shops,
+  2 inns, 4 workshops, 2 guardhouses + 1 royal castle (64 x 34 m) + 8 stalls + 4 gatehouses + 32
+  wall segments (merlons via MultiMesh) + 24 lamps + benches/carts/barrels/signposts + 2 royal
+  gardens + flower beds + 11 garden trees. Interiors with VillageFurniture; every building has a
+  hinged VillageDoor and box colliders. Labels and signs use Label3D.
+- **Portal placeholder** (`scripts/world/portal/portal_structure.gd`, `shaders/world/portal_swirl.gdshader`):
+  at (0, 330), own node and dais, flat pad `portal`, stone torus ring, veil shader, obelisks, braziers.
+  No interaction, no teleport, no dungeon. `WorldLayout.PORTAL_SITE`, `PORTAL_RESERVE_RADIUS` = 20.
+- **City life** (`scripts/npc/city_life.gd`): 20 NPCs with the existing Villager class/daily loop.
+  `VillageNav.build(..., anchor_keys, add_defaults)` optional anchors; `Villager._house_door_here`
+  accepts any parent with width/depth. Door approach helper nodes connect block-interior homes to
+  the street graph. Game adds `CityLife` after `VillageLife`.
+- **Cleanup**: `GrassField.build(t, blocker)`, `GroundCover.build(t, seed, blocker)`,
+  `World._ground_blocked`, `Village.blocks_ground`, `City.blocks_ground`, `CityLayout.is_reserved`
+  (used by WorldSites). No grass/cover in the black circle, city, portal dais or building footprints;
+  no trees/rocks in the city ring or portal clearing. Streams untouched.
+- **Updater**: removed `CHECK_TIMEOUT`; both requests `timeout = 0.0`; stall stop 60 s kept;
+  `BUILT_VERSION` = 12.
+- **Docs/tools**: README section, `tools/render_city_map.gd` -> `docs/city_map_preview.png`.
+
+### Numbers
+- `tests/test_city.gd`: 82 passed, 0 failed.
+- `tests/test_foundation.gd`: 458 passed, 0 failed.
+- Patch v12: `mmo/updates/v12.pck`; `version.json` -> 12.
+- APK `IsekaiMMO-v12.apk` (versionCode 3, versionName 1.2, same signing key), release `mmo-v12`.
+
+### Not verified / known issues
+- No GPU, display or phone in this sandbox: 3D look, shadow, shader animation and FPS are NOT
+  verified on screen; only the CPU top-down preview exists. The APK was not installed on a phone.
+- Upper floors of 2-storey city buildings are visual (floor slab, windows) with no stairs; ground
+  floors have interiors and can be entered.
+- The castle is a solid landmark (no walkable interior).
+- City NPCs reuse the village loop (walk home <-> work, wait, talk); guards stand at their gate
+  posts instead of a separate patrol route (no new AI system was added, per scope).

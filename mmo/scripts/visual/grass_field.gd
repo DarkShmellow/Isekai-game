@@ -13,6 +13,7 @@ extends Node3D
 @export var max_tiles_per_update := 2
 
 var terrain								# Terrain (or the visual test ground)
+var ground_blocker := Callable()		# optional: world rule (city, tower circle, houses, roads)
 var tiles: Dictionary = {}					# Vector2i -> MeshInstance3D
 var tile_count := 0
 var _cluster_mesh: Mesh
@@ -22,8 +23,9 @@ var _far2 := 0.0
 var _timer := 0.0
 var _built := false
 
-func build(t) -> void:
+func build(t, blocker := Callable()) -> void:
 	terrain = t
+	ground_blocker = blocker
 	if OS.has_feature("mobile"):
 		draw_distance = mobile_draw_distance
 	_far2 = pow(draw_distance + tile_size * 1.7, 2.0)
@@ -128,7 +130,11 @@ func _make_tile(key: Vector2i) -> void:
 	tile_count += 1
 
 # Grass grows on green, gently sloped, dry ground away from stream water and village dirt.
+# World City Update 001: no grass in the central black circle, in the city, on the
+# portal dais, inside buildings or on any solid structure (world `ground_blocker`).
 func _accept(x: float, z: float, rng: RandomNumberGenerator) -> bool:
+	if ground_blocker.is_valid() and ground_blocker.call(x, z):
+		return false
 	var h = terrain.height_at(x, z)
 	if h < terrain.sea_level + 0.8:
 		return false

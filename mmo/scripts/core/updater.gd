@@ -10,9 +10,12 @@ const RAW_BASE := "https://raw.githubusercontent.com/DarkShmellow/Isekai-game/ma
 const UPDATE_DIR := "user://updates"
 const STATE_PATH := "user://updater.cfg"
 const RETRY_SECONDS := 120.0
-const CHECK_TIMEOUT := 20.0  # seconds for the small version.json request
-const STALL_SECONDS := 60.0  # stop a patch download when no new bytes arrive for this long
-const BUILT_VERSION := 11  # version inside this APK. Bump it for every new full APK.
+# World City Update 001: the old fixed check timer is gone. No request has a fixed
+# total time limit, so an update never stops just because a timer runs out before
+# the user can start it. The patch download stops only when no new bytes arrive
+# for STALL_SECONDS (a dead link), never because of a waiting period.
+const STALL_SECONDS := 60.0
+const BUILT_VERSION := 12  # version inside this APK. Bump it for every new full APK.
 
 var local_version := BUILT_VERSION
 var busy := false
@@ -167,8 +170,8 @@ func _start_check() -> void:
 		_http.use_threads = true
 		_http.request_completed.connect(_on_request_done)
 		add_child(_http)
-	# The version check is a tiny file, so a short timeout catches a dead network.
-	_http.timeout = CHECK_TIMEOUT
+	# No fixed total time limit (World City Update 001): the old timer is removed.
+	_http.timeout = 0.0
 	busy = true
 	_stage = 0
 	var url := _version_url()
@@ -180,8 +183,6 @@ func _start_check() -> void:
 func _fail(retry_later: bool) -> void:
 	busy = false
 	_stage = 0
-	if _http != null:
-		_http.timeout = CHECK_TIMEOUT
 	if not update_ready:
 		_hide_panel()
 	if retry_later and _retry != null:

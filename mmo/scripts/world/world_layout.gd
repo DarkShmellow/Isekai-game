@@ -42,6 +42,17 @@ const SITE_RESERVE_RADIUS := 104.0
 # The village from the earlier milestones is kept exactly as it is, at this site.
 const VILLAGE_SITE := Vector2(-360.0, 300.0)
 
+# --- first fantasy city (World City Update 001) -----------------------------
+# A ring city around the central black circle at (0, 0). See city/city_layout.gd.
+# The city pad is level and as high as the tower pad, so the black circle is unchanged.
+const CITY_PAD_ID := "city"
+
+# --- portal placeholder structure ------------------------------------------
+# One reusable fantasy portal outside the south gate of the city. It is only a
+# placeholder for a future dungeon entrance: no teleport, no dungeon, no gameplay.
+const PORTAL_SITE := Vector2(0.0, 330.0)
+const PORTAL_RESERVE_RADIUS := 20.0		# no trees, rocks, grass or cover near the portal
+
 # --- future village settlement sites --------------------------------------
 # 19 empty, flat, dry and tree-free sites spread over every region of the island.
 # The first three are the original World Prototype 001 sites, kept at the same spots.
@@ -108,6 +119,8 @@ static func pad_plan(village_flat_radius: float, village_blend: float) -> Array:
 	var pads: Array = [
 		{"id": "village", "center": VILLAGE_SITE, "flat_radius": village_flat_radius, "blend": village_blend},
 		{"id": "tower", "center": TOWER_CENTER, "flat_radius": TOWER_PAD_RADIUS, "blend": TOWER_PAD_BLEND},
+		{"id": "city", "center": TOWER_CENTER, "flat_radius": 214.0, "blend": 55.0},
+		{"id": "portal", "center": PORTAL_SITE, "flat_radius": 15.0, "blend": 14.0},
 	]
 	for s in SITES:
 		pads.append({"id": s["id"], "center": s["pos"], "flat_radius": SITE_FLAT_RADIUS, "blend": SITE_BLEND})

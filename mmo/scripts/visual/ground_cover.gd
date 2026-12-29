@@ -30,6 +30,7 @@ const SPECIES := [
 @export var max_tiles_per_update := 1
 
 var terrain								# Terrain (or the visual test ground)
+var ground_blocker := Callable()		# optional: world rule (city, tower circle, houses, roads)
 var tiles: Dictionary = {}					# Vector2i -> Node3D container
 var species_count := 0
 var _species_meshes: Array = []				# Array of {mesh, material}
@@ -40,9 +41,10 @@ var _timer := 0.0
 var _built := false
 static var _pack_cache: Dictionary = {}
 
-func build(t, rng_seed: int) -> void:
+func build(t, rng_seed: int, blocker := Callable()) -> void:
 	terrain = t
 	species_count = rng_seed
+	ground_blocker = blocker
 	if OS.has_feature("mobile"):
 		draw_distance = mobile_draw_distance
 	_far2 = pow(draw_distance + tile_size * 1.7, 2.0)
@@ -181,7 +183,11 @@ func _make_tile(key: Vector2i) -> void:
 	tiles[key] = root
 
 # region 0 = everywhere green, 1 = forest floor, 2 = open meadow and forest edge.
+# World City Update 001: no flowers, bushes or tall grass in the city, the black
+# circle, on the portal dais or inside any building (world `ground_blocker`).
 func _accept(x: float, z: float, region: int, rng: RandomNumberGenerator) -> bool:
+	if ground_blocker.is_valid() and ground_blocker.call(x, z):
+		return false
 	var h = terrain.height_at(x, z)
 	if h < terrain.sea_level + 1.0:
 		return false
