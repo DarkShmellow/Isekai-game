@@ -842,3 +842,27 @@ web-research only here (no file or shell tools), so all work was done directly.
   the far view is heavier in that mode (intended: full detail).
 - Toon Look Free pack not included (restricted by its author).
 - The visual test area is a dev scene only; it is not reachable in normal play.
+
+## Update 11 APK + updater download fix (29 Dec 2026)
+
+Feedback: the APK showed the old look on the phone. Cause: the updater used one 20 s total
+time limit for both the tiny `version.json` check and the patch download. Earlier patches
+were 0.1-4.2 MB; the v11 patch is 27.4 MB, so a slow link cut it off at 20 s and the game
+kept the last good version (v10).
+
+### Changed
+
+- `scripts/core/updater.gd`: `BUILT_VERSION` is now 11. New `CHECK_TIMEOUT = 20.0` for the
+  version check only. The patch request sets `timeout = 0.0` and `_process` cancels it only
+  when no new bytes arrive for `STALL_SECONDS = 60.0`; a late callback after a cancel is
+  ignored (`if not busy: return`).
+- New full APK `IsekaiMMO-v11.apk` (55,554,415 bytes, versionCode 2, versionName 1.1,
+  package `com.anotherworld.mmo`, arm64-v8a, signed with the same `anotherworld.keystore`
+  key as `IsekaiMMO-v1.apk`): update 11 files and assets are built in, so no in-app
+  download is needed. GitHub release `mmo-v11`, asset `IsekaiMMO-v11.apk`
+  (sha256 `396ae88644bde938018a3100b293b111dba9f38f6b71b941f3064a4b4e5d8d1d`).
+- Built with Godot 4.8 linux + Android export template 4.8.stable + build-tools 36.1.0 +
+  platform android-36 + JDK 17 (tools under /tmp/tools, not in the repo). `export_presets.cfg`
+  stays local and out of the repo and zip.
+- Tests: `tests/test_foundation.gd --fixed-fps 60` -> 458 passed, 0 failed, exit 0.
+- Not tested: the new APK on a real Android phone, and the patch download on a slow link.

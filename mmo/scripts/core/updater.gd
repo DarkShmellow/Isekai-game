@@ -10,7 +10,9 @@ const RAW_BASE := "https://raw.githubusercontent.com/DarkShmellow/Isekai-game/ma
 const UPDATE_DIR := "user://updates"
 const STATE_PATH := "user://updater.cfg"
 const RETRY_SECONDS := 120.0
-const BUILT_VERSION := 1  # version inside this APK. Bump it for every new full APK.
+const CHECK_TIMEOUT := 20.0  # seconds for the small version.json request
+const STALL_SECONDS := 60.0  # stop a patch download when no new bytes arrive for this long
+const BUILT_VERSION := 11  # version inside this APK. Bump it for every new full APK.
 
 var local_version := BUILT_VERSION
 var busy := false
@@ -20,6 +22,8 @@ var _http: HTTPRequest
 var _stage := 0  # 0 = version.json, 1 = patch download
 var _remote := {}
 var _dest := ""
+var _stall_got := 0
+var _stall_secs := 0.0
 
 var _layer: CanvasLayer
 var _panel: PanelContainer
@@ -161,9 +165,10 @@ func _start_check() -> void:
 	if _http == null:
 		_http = HTTPRequest.new()
 		_http.use_threads = true
-		_http.timeout = 20.0
 		_http.request_completed.connect(_on_request_done)
 		add_child(_http)
+	# The version check is a tiny file, so a short timeout catches a dead network.
+	_http.timeout = CHECK_TIMEOUT
 	busy = true
 	_stage = 0
 	var url := _version_url()
@@ -175,12 +180,16 @@ func _start_check() -> void:
 func _fail(retry_later: bool) -> void:
 	busy = false
 	_stage = 0
+	if _http != null:
+		_http.timeout = CHECK_TIMEOUT
 	if not update_ready:
 		_hide_panel()
 	if retry_later and _retry != null:
 		_retry.start()
 
 func _on_request_done(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if not busy:
+		return
 	if _stage == 0:
 		if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
 			_fail(true)
@@ -204,6 +213,12 @@ func _on_request_done(result: int, response_code: int, _headers: PackedStringArr
 			pck_url = RAW_BASE + pck_url
 		pck_url += ("&" if "?" in pck_url else "?") + "t=" + str(int(Time.get_unix_time_from_system()))
 		_stage = 1
+		_stall_got = 0
+		_stall_secs = 0.0
+		# A patch can be big (tens of MB). A fixed total timeout would cut off slow
+		# phones, so the patch request has no total limit; _process stops it only
+		# when the download stalls (no new bytes for STALL_SECONDS).
+		_http.timeout = 0.0
 		_show_progress("Downloading update %d..." % ver, true)
 		_bar.value = 0.0
 		if _http.request(pck_url, PackedStringArray(["Cache-Control: no-cache"])) != OK:
@@ -255,6 +270,16 @@ func _process(_dt: float) -> void:
 		return
 	var total := _http.get_body_size()
 	var got := _http.get_downloaded_bytes()
+	if got != _stall_got:
+		_stall_got = got
+		_stall_secs = 0.0
+	else:
+		_stall_secs += _dt
+		if _stall_secs > STALL_SECONDS:
+			_stall_secs = 0.0
+			_http.cancel_request()
+			_fail(true)
+			return
 	var ver := int(_remote.get("version", 0))
 	if total > 0:
 		_bar.value = clampf(float(got) / float(total), 0.0, 1.0)

@@ -91,6 +91,8 @@ godot --headless --path . --script res://tests/test_foundation.gd
 - A small panel at the top shows the download progress. When it is done, close the game and open it again: the new patch loads before the game starts.
 - No internet: the game starts as usual and tries again later (every 2 minutes).
 - `scripts/core/updater.gd` is the updater (autoload `Updater`). `BUILT_VERSION` there is the version built into the APK; bump it for every new full APK.
+- Patch download limit: the patch request has no total time limit; it stops only when no new data arrives for 60 s (`STALL_SECONDS`). The small `version.json` check keeps a 20 s limit. A fixed 20 s total limit cut off the 27 MB v11 patch on slow phone links.
+- Full APK with update 11 built in: `IsekaiMMO-v11.apk` (55 MB, versionCode 2, versionName 1.1, same signing key as `IsekaiMMO-v1.apk`) in GitHub release `mmo-v11`. `BUILT_VERSION` is 11, so this APK does not download the v11 patch. Not tested on a phone.
 - `scripts/core/boot.gd` (`boot.tscn`) is the small entry scene; it loads `main.tscn` (real game) after the patch is loaded. A patch cannot change `boot.gd` or `updater.gd`.
 - Make a patch with `tools/make_mmo_patch.sh <N>` (from the workspace root). Then put `mmo/updates/v<N>.pck` in the repo and set `version`, `pck`, `pck_sha256`, `pck_size` in `mmo/version.json`.
 
