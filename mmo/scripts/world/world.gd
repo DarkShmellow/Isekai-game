@@ -1,5 +1,5 @@
 class_name World
-extends Node3D
+extends Dimension
 # The playable world (World Prototype 002 + World Visual Overhaul 001): a great island
 # of 6.4 km surrounded by water, with separate systems that never merge into each other:
 #   Terrain      - chunked organic island ground with anime grass/rock materials (terrain.gd)
@@ -35,27 +35,44 @@ var ground_cover: GroundCover
 var village: Village
 var city: City
 var portal: PortalStructure
-var sun: DirectionalLight3D
-var fill_light: DirectionalLight3D
-var world_environment: WorldEnvironment
 var distant_tree_lod := true	# graphics setting "Distant Tree LOD" (ON = far trees use the far LOD)
-var kill_y := -25.0		# players below this height go back to the spawn point
+
+var build_timing := false		# set before add_child to print build times (profiling tool)
 
 func _ready() -> void:
+	dimension_id = "world_island"
+	var t0 := Time.get_ticks_usec()
 	_build_sky_and_sun()
+	_timed("sky", t0)
 	_build_terrain()
+	_timed("terrain", t0)
 	_build_water()
 	_build_streams()
+	_timed("water", t0)
 	_build_sites()
 	_build_village()
+	_timed("village", t0)
 	_build_city()
+	_timed("city", t0)
 	_build_vegetation()
+	_timed("vegetation", t0)
 	_build_environment_objects()
+	_timed("rocks", t0)
 	_build_grass()
 	_build_ground_cover()
+	_timed("grass_cover", t0)
 	_build_portal()
+	_timed("portal", t0)
 
-func get_spawn_position() -> Vector3:
+var _last_t := 0
+
+func _timed(label: String, _t0: int) -> void:
+	var now := Time.get_ticks_usec()
+	if build_timing:
+		print("BUILD_TIME ", label, " ms=", snappedf(float(now - (_last_t if _last_t > 0 else now)) / 1000.0, 0.1))
+	_last_t = now
+
+func get_spawn_position(_spawn_id := "") -> Vector3:
 	return terrain.spawn_position()
 
 func ground_height(x: float, z: float) -> float:
@@ -68,6 +85,20 @@ func _build_sky_and_sun() -> void:
 	sun = rig["sun"] as DirectionalLight3D
 	fill_light = rig["fill"] as DirectionalLight3D
 	world_environment = rig["world_environment"] as WorldEnvironment
+
+# Graphics settings hook: the island culling (trees, rocks, terrain, grass, cover)
+# follows the camera far plane (render distance), so a lower render distance really
+# removes far objects from the frame and from collision.
+func apply_graphics_settings(_settings: Dictionary, camera: Camera3D) -> void:
+	if camera == null:
+		return
+	var far := camera.far
+	if vegetation != null:
+		vegetation.update_visibility(camera.global_position, far)
+	if env_objects != null:
+		env_objects.update_visibility(camera.global_position, far)
+	if terrain != null:
+		terrain.update_visibility(camera.global_position, far)
 
 # Graphics setting "Distant Tree LOD": ON = automatic far LOD for trees; OFF = every
 # drawn tree keeps its full-detail model. Other LOD systems (rocks, terrain) are not changed.
@@ -83,6 +114,7 @@ func _build_terrain() -> void:
 	terrain.cells = terrain_cells
 	terrain.noise_seed = world_seed
 	terrain.sea_level = WATER_LEVEL
+	terrain.build_timing = build_timing
 	add_child(terrain)
 
 func _build_water() -> void:
@@ -148,6 +180,8 @@ func _build_portal() -> void:
 	portal.name = "PortalPlaceholder"
 	add_child(portal)
 	portal.build(terrain, WorldLayout.PORTAL_SITE, 0.0)
+	# This portal leads to ONE fixed destination (see PortalLink).
+	portal.set_link(PortalLink.PORTAL_AURELIA_SOUTH)
 
 func _build_village() -> void:
 	village = Village.new()

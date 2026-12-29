@@ -39,6 +39,8 @@ var _edge_pairs: Array[Vector2i] = []	# [i, j] of every link, for tests
 var _space: PhysicsDirectSpaceState3D	# physics space used for all clearance queries
 var _shape: CapsuleShape3D				# body capsule for clearance queries
 var _exclude: Array[RID] = []			# doors (and the player) that never block
+var _query: PhysicsShapeQueryParameters3D	# reused query object (no per-call allocate)
+var _base_exclude: Array[RID] = []
 
 # `anchor_keys` replaces the village anchor list when `add_defaults` is false (the
 # city passes its own markers and its own street helper nodes).
@@ -58,6 +60,15 @@ func build(village: Node3D, exclude_rids: Array[RID] = [], anchor_keys: PackedSt
 	_shape.radius = BODY_RADIUS
 	_shape.height = BODY_HEIGHT
 	_space = village.get_world_3d().direct_space_state
+	_base_exclude = []
+	for r in _exclude:
+		_base_exclude.append(r)
+	_query = PhysicsShapeQueryParameters3D.new()
+	_query.shape = _shape
+	_query.collision_mask = RAY_MASK
+	_query.collide_with_bodies = true
+	_query.collide_with_areas = false
+	_query.exclude = _base_exclude
 	# 1. named anchor nodes from the markers
 	var keys: PackedStringArray = ANCHOR_KEYS if add_defaults else anchor_keys
 	for key in keys:
@@ -150,7 +161,7 @@ func route(from: Vector3, to: Vector3) -> PackedVector3Array:
 # True when the villager body fits at `ground_pos` without touching a wall, prop or the
 # ground slope. Doors and the player are ignored (see build()).
 func spot_blocked(ground_pos: Vector3, exclude_rids: Array = []) -> bool:
-	if _space == null or _shape == null:
+	if _space == null or _shape == null or _query == null:
 		return false
 	var q := _body_query(ground_pos, exclude_rids)
 	return not _space.intersect_shape(q, 1).is_empty()
@@ -166,22 +177,21 @@ func segment_clear(a: Vector3, b: Vector3, exclude_rids: Array = []) -> bool:
 	var hit := _space.cast_motion(q)
 	return hit.size() >= 2 and hit[0] >= 0.999
 
+# One reused query object: NPC obstacle checks run every physics frame, so no new
+# query and no new exclude array is made for the common case (no extra excludes).
 func _body_query(ground_pos: Vector3, exclude_rids: Array) -> PhysicsShapeQueryParameters3D:
-	var q := PhysicsShapeQueryParameters3D.new()
-	q.shape = _shape
-	q.collision_mask = RAY_MASK
-	q.collide_with_bodies = true
-	q.collide_with_areas = false
+	var q := _query
 	q.transform = Transform3D(Basis.IDENTITY, ground_pos + Vector3.UP * BODY_CENTER_Y)
-	var ex: Array[RID] = []
-	for r in _exclude:
-		if not ex.has(r):
-			ex.append(r)
-	for r in exclude_rids:
-		var rid := r as RID
-		if not ex.has(rid):
-			ex.append(rid)
-	q.exclude = ex
+	q.motion = Vector3.ZERO
+	if exclude_rids.is_empty():
+		q.exclude = _base_exclude
+	else:
+		var ex: Array[RID] = _base_exclude.duplicate()
+		for r in exclude_rids:
+			var rid := r as RID
+			if not ex.has(rid):
+				ex.append(rid)
+		q.exclude = ex
 	return q
 
 func _add_node(node_name: String, world_pos: Vector3) -> void:

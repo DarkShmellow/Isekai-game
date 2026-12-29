@@ -27,6 +27,10 @@ const AGENT_RADIUS := 0.38		# player and villager circles for soft avoidance
 const AVOID_PAD := 0.06			# extra gap kept around people
 const BLOCK_REROUTE := 0.7		# seconds fully blocked before trying another route
 const LAST_STEP := 0.3			# metres of the last-resort small position correction
+# Client performance: people far from the player keep walking their route and opening
+# doors, but skip the expensive obstacle shape queries and character animation per
+# frame. When the player comes near again they steer and animate as before.
+const FAR_DIST := 80.0				# metres from the player
 
 var display_name := "Villager"
 var role := "villager"
@@ -219,14 +223,16 @@ func _physics_process(delta: float) -> void:
 	# Stand and look at the player while talking.
 	if _talk_t > 0.0:
 		_talk_t -= delta
-		_face_target(player, delta)
-		_stand(delta)
+		if not _player_is_far():
+			_face_target(player, delta)
+			_stand(delta)
 		return
 	# Rest at the current place.
 	if _wait_t > 0.0:
 		_wait_t -= delta
-		_face_target(player if _player_near(3.6) else null, delta)
-		_stand(delta)
+		if not _player_is_far():
+			_face_target(player if _player_near(3.6) else null, delta)
+			_stand(delta)
 		if _wait_t <= 0.0:
 			_go_next()
 		return
@@ -265,8 +271,10 @@ func _walk_route(delta: float) -> void:
 		_face_target(next, delta)
 		_stand(delta)
 		return
-	# Steer around walls, props, the player and other villagers.
-	var dir := _steer(want, delta)
+	# Steer around walls, props, the player and other villagers. Far from the player
+	# (LOD) walk straight to the next path point without shape queries.
+	var far := _player_is_far()
+	var dir := want if far else _steer(want, delta)
 	if dir == Vector3.ZERO:
 		# No free direction right now. Wait, then try another route. Only after
 		# several failed routes use the small step as a last resort.
@@ -288,7 +296,8 @@ func _walk_route(delta: float) -> void:
 	_gravity(delta)
 	_turn(dir, delta)
 	move_and_slide()
-	visual.play(delta, "walk", WALK_SPEED)
+	if not far:
+		visual.play(delta, "walk", WALK_SPEED)
 	_check_stuck(delta)
 
 # ---------- obstacle avoidance ----------
@@ -383,6 +392,12 @@ func _side_of(other_pos: Vector3, want: Vector3) -> float:
 
 func _flat_dist(other_pos: Vector3) -> float:
 	return Vector2(other_pos.x - global_position.x, other_pos.z - global_position.z).length()
+
+# True when this person is far from the player and runs in cheap far-LOD mode.
+func _player_is_far() -> bool:
+	if player == null or not is_instance_valid(player):
+		return false
+	return _flat_dist(player.global_position) > FAR_DIST
 
 func _clear_avoidance() -> void:
 	_steer_hold = 0.0

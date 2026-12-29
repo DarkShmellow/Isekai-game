@@ -82,9 +82,10 @@ static func quality_preset(settings: Dictionary) -> Dictionary:
 	return QUALITY_PRESETS[qi]
 
 # Apply the settings to the running game.
-# `window` is the main viewport (root Window), `world` gives the sun and environment,
-# `camera` is the active 3D camera.
-static func apply(settings: Dictionary, window: Window, world: World, camera: Camera3D) -> void:
+# `window` is the main viewport (root Window), `dimension` is the loaded dimension
+# (World or Dungeon: gives the sun, environment and its own culling), `camera` is the
+# active 3D camera. Works for every Dimension, so settings stay valid in a dungeon.
+static func apply(settings: Dictionary, window: Window, world: Dimension, camera: Camera3D) -> void:
 	var s := sanitize(settings)
 	var preset := quality_preset(s)
 	var scale := float(s["render_scale"])
@@ -112,3 +113,5 @@ static func apply(settings: Dictionary, window: Window, world: World, camera: Ca
 		env.fog_depth_end = dist * FOG_END_FRACTION
 		env.fog_depth_curve = 1.0
 		env.fog_density = 0.6
+	# Let the dimension sync its own culling (trees, rocks, terrain, grass, cover ...)
+	world.apply_graphics_settings(s, camera)

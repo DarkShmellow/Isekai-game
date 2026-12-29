@@ -1,10 +1,11 @@
 class_name PortalStructure
 extends Node3D
-# Reusable fantasy portal placeholder (World City Update 001).
-# It is ONLY a structure: no teleport, no interaction, no dungeon, no monsters.
-# It is separate from the terrain (its own node, its own stone dais), so it can be
-# redesigned or replaced later without touching Terrain, City or the road.
-# Reuse: add it anywhere and call build(terrain, world_center, yaw_deg).
+# Reusable fantasy portal (World City Update 001, made functional in Portal Travel).
+# The portal is still its own structure, separate from the terrain (its own node, its
+# own stone dais). Its destination comes from PortalLink (portal_link.gd): ONE fixed
+# scene and ONE fixed spawn point for each portal ID. Use / interact on it asks Game to
+# load that destination dimension; the portal itself does not load or move anything.
+# Reuse: add it anywhere, call build(terrain, center_xz, yaw_deg), then set_link(id).
 
 const SWIRL_SHADER := "res://shaders/world/portal_swirl.gdshader"
 const RING_RADIUS := 5.2
@@ -20,13 +21,19 @@ const RUNE_GLOW := Color(0.48, 0.72, 1.0)
 const CRYSTAL := Color(0.55, 0.42, 1.0)
 const GOLD := Color(0.80, 0.64, 0.28)
 
+signal used(portal_id: String, scene_path: String, spawn_id: String)
+
 var terrain: Terrain
 var portal_center := Vector3.ZERO
 var swirl_material: ShaderMaterial
 var ring: MeshInstance3D
 var shape_parts: Array[StaticBody3D] = []	# solid parts (ring pillars, obelisks, dais)
-var is_interactive := false				# placeholder: never interactive
+var is_interactive := false				# true when a valid PortalLink is set
+var portal_id := ""
+var destination_scene := ""				# fixed scene this portal leads to
+var destination_spawn := ""				# fixed spawn marker inside that scene
 var top_height := 0.0
+var _used := false
 
 func build(t: Terrain, center_xz: Vector2, yaw_deg: float = 0.0) -> void:
 	terrain = t
@@ -38,6 +45,7 @@ func build(t: Terrain, center_xz: Vector2, yaw_deg: float = 0.0) -> void:
 	position = portal_center
 	rotation.y = deg_to_rad(yaw_deg)
 	top_height = 1.25
+	add_to_group("interactable")
 	_build_dais()
 	_build_steps()
 	_build_ring()
@@ -184,6 +192,36 @@ func _build_light() -> void:
 	l.shadow_enabled = false
 	add_child(l)
 
-# The portal never reacts to the USE button: there is no teleport in this update.
+# Point this portal at a fixed destination from the PortalLink registry.
+# An unknown ID leaves the portal as a solid, non-usable structure.
+func set_link(id: String) -> void:
+	var link := PortalLink.link_for(id)
+	if link.is_empty():
+		portal_id = ""
+		destination_scene = ""
+		destination_spawn = ""
+		is_interactive = false
+		return
+	portal_id = id
+	destination_scene = str(link["scene"])
+	destination_spawn = str(link["spawn"])
+	is_interactive = true
+
+# Middle of the portal opening (where the player stands to enter).
+func center_global() -> Vector3:
+	return portal_center + Vector3(0.0, 1.0, 0.0)
+
+# The portal can be used when it has a valid link and has not been used yet.
 func can_interact(_who: Node = null) -> bool:
-	return is_interactive
+	return is_interactive and destination_scene != "" and not _used
+
+func interact_hint() -> String:
+	return "enter the portal"
+
+# USE on the portal: report the fixed destination. Game loads the dimension.
+func interact(_who: Node = null) -> bool:
+	if not can_interact(_who):
+		return false
+	_used = true
+	used.emit(portal_id, destination_scene, destination_spawn)
+	return true

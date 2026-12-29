@@ -1,9 +1,9 @@
 {
-  "version": 12,
+  "version": 13,
   "date": "2026-12-29",
-  "commit": "World_City_Update_001",
-  "note": "World City Update 001: the first fantasy city \"Aurelia\" around the central black circle (ring city, about twice the circle size: royal castle, 6 noble estates, 12 houses, 6 shops, 2 inns, 4 workshops, 2 guardhouses, 8 market stalls, 4 gatehouses and a solid defensive wall, 24 street lamps, fountain, gardens; 34 varied buildings with doors and interiors). Portal placeholder structure south of the city (no teleport, no dungeon). City life: 20 NPCs on the existing Villager system. Environmental cleanup: no grass or cover in the black circle, the city, the portal or inside buildings; no trees/rocks in the city or portal clearing. Updater: removed the old 20-second fixed check time limit; no request has a fixed total time limit.",
-  "pck": "updates/v12.pck",
-  "pck_sha256": "3646eb3b6bedee6725b87e72cf895c195aad66e53d2e3ac28060a2c6b81225f3",
-  "pck_size": 27509856
+  "commit": "Portal_Travel_Update_001",
+  "note": "Portal Travel, Dungeon Dimension & Client Performance (update 13). The existing portal south of the city now works: USE on it unloads the island world and loads the separate dungeon scene (res://scenes/dungeon/dungeon.tscn), a basic temporary stone hall, at its fixed entrance spawn. The player character and its state are kept. Portal destinations live in one registry (PortalLink): each portal ID maps to one fixed dungeon scene and spawn point. Performance: Low graphics settings and low render distance now really reduce the load (tree, rock, terrain, grass and ground cover culling follow the camera far plane; far terrain collision is off; far NPCs skip obstacle queries and animation; terrain chunk collision is lighter). No monsters, rewards, generation or progression.",
+  "pck": "updates/v13.pck",
+  "pck_sha256": "bf34c7fd9afd049631ebbc0b43a3855f5f7b291ea64ef73e73c3dea6e9c66690",
+  "pck_size": 27525720
 }

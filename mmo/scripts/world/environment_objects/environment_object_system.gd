@@ -84,12 +84,15 @@ func remove_rock(rock: RockObject) -> void:
 	if is_instance_valid(rock):
 		rock.remove_object()
 
-func update_visibility(cam_pos: Vector3) -> void:
+func update_visibility(cam_pos: Vector3, max_dist := 0.0) -> void:
+	var reach := view_distance
+	if max_dist > 0.0:
+		reach = minf(view_distance, max_dist)	# never drawn beyond the render distance
 	for key in chunks:
 		var c: Node3D = chunks[key]
 		var ctr: Vector3 = _chunk_centers[key]
 		var d := Vector2(cam_pos.x - ctr.x, cam_pos.z - ctr.z).length()
-		var on := d <= view_distance + chunk_size * 0.75
+		var on := d <= reach + chunk_size * 0.75
 		if _chunk_on.get(key, true) == on and c.visible == on:
 			continue
 		c.visible = on
@@ -108,7 +111,7 @@ func _process(delta: float) -> void:
 func _update_visibility_now() -> void:
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam != null:
-		update_visibility(cam.global_position)
+		update_visibility(cam.global_position, cam.far)
 
 func _random_island_point(rng: RandomNumberGenerator) -> Vector2:
 	var a := rng.randf() * TAU

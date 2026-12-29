@@ -192,8 +192,9 @@ func run() -> void:
 	check(pc.distance_to(Vector2.ZERO) > CityLayout.WALL_RADIUS + 60.0, "portal: outside the city, south of the south gate (%.0f m from the centre)" % pc.length())
 	check(portal.ring != null and portal.ring.mesh is TorusMesh and portal.ring.mesh.outer_radius >= 5.0, "portal: has an impressive large stone ring")
 	check(_find_node_named(portal, "PortalVeil") != null and portal.swirl_material != null, "portal: has the animated swirl veil")
-	check(portal.shape_parts.size() >= 4 and portal.is_interactive == false and not portal.has_method("interact"), "portal: solid structure, but no interaction")
-	check(not portal.is_in_group("interactable") and not portal.is_in_group("doors"), "portal: placeholder only (no teleport, no dungeon, no USE prompt)")
+	check(portal.shape_parts.size() >= 4 and portal.has_method("interact") and portal.is_interactive, "portal: solid structure, now usable (Portal Travel update)")
+	check(portal.is_in_group("interactable") and not portal.is_in_group("doors"), "portal: is a USE target and not a door")
+	check(portal.destination_scene == "res://scenes/dungeon/dungeon.tscn" and portal.destination_spawn == "entrance", "portal: leads to its one fixed dungeon destination")
 	check(absf(portal.portal_center.y - (t.height_at(pc.x, pc.y) + 1.25)) < 0.05, "portal: dais top is above the flat portal ground")
 	var portal_flat := true
 	for i in 8:
@@ -342,7 +343,7 @@ func run() -> void:
 	check(src.contains("STALL_SECONDS") and src.contains("_fail(true)") and src.contains("pck_sha256") and src.contains("_save_state"), "updater: download, hash check, install and error handling are kept")
 	var updater_script := load("res://scripts/core/updater.gd") as GDScript
 	var built_ver: int = int(updater_script.get_script_constant_map().get("BUILT_VERSION", 0))
-	check(built_ver == 12, "updater: BUILT_VERSION is 12 for this APK")
+	check(built_ver == 13, "updater: BUILT_VERSION is 13 for this APK")
 
 	print("Results: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

@@ -124,8 +124,10 @@ func set_distant_tree_lod(enabled: bool) -> void:
 # `max_dist` is the camera far plane: with Distant Tree LOD OFF, trees stay drawn to it.
 func update_visibility(cam_pos: Vector3, max_dist := 0.0) -> void:
 	var reach := view_distance
-	if not distant_tree_lod and max_dist > 0.0:
-		reach = maxf(view_distance, max_dist)
+	if max_dist > 0.0:
+		# Render distance is the camera far plane. Trees are never drawn beyond it.
+		# ON: far LOD up to min(view_distance, far). OFF: full model up to the far plane.
+		reach = minf(view_distance, max_dist) if distant_tree_lod else max_dist
 	for key in chunks:
 		var c: Node3D = chunks[key]
 		var ctr: Vector3 = _chunk_centers[key]

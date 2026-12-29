@@ -909,3 +909,62 @@ Backup tag before the work: `World_City_Update_001` (commit db0478c).
 - The castle is a solid landmark (no walkable interior).
 - City NPCs reuse the village loop (walk home <-> work, wait, talk); guards stand at their gate
   posts instead of a separate patrol route (no new AI system was added, per scope).
+
+
+## Portal Travel, Dungeon Dimension & Client Performance (update 13, 29 Dec 2026)
+
+Backup tag before the work: `Portal_Travel_Update_Backup` (commit 6f046ea = update 12).
+
+### Built
+- **Dungeon dimension**: `scenes/dungeon/dungeon.tscn` (root `Dungeon`, `scripts/dungeon/dungeon.gd`, extends `Dimension`),
+  plan in `scripts/dungeon/dungeon_layout.gd` (`ROOMS`, `SPAWNS`, `DEFAULT_SPAWN`). Placeholder stone hall 18 x 24 m,
+  6 m high, with floor, walls, ceiling, 4 pillars, 3 torches, dim light + own WorldEnvironment, spawn marker
+  `Spawn_entrance` at (0, 0.08, 7.5). No monsters, loot, generation, instances or progression.
+- **Portal link registry**: `scripts/world/portal/portal_link.gd` (`PortalLink.LINKS`: `aurelia_south` ->
+  `res://scenes/dungeon/dungeon.tscn`, spawn `entrance`). `PortalStructure.set_link`, `center_global`,
+  `can_interact`, `interact_hint`, `interact`, signal `used`; in group `interactable`; no hard-coded dungeon,
+  no random destination.
+- **Dimension transition**: `scripts/core/dimension.gd` (`Dimension` base: spawn, kill_y, sun, fill_light,
+  world_environment, graphics hook). `World` and `Dungeon` extend it. `Game.enter_dimension(scene_path, spawn_id)`:
+  removes and frees the old dimension (island terrain/water/streams/city/village/portal/grass/cover/trees/rocks and
+  the two NPC managers, which are now children of World), loads the new scene by itself, teleports the SAME Player to
+  its spawn, makes its camera current, calls `SettingsMenu.bind_dimension` (same saved settings) and refreshes targets.
+  `GameSettings.apply` now takes any `Dimension`. Player, camera rig, input, touch UI and settings persist.
+- **Performance fixes**:
+  - `VegetationSystem.update_visibility(cam_pos, max_dist)` and `EnvironmentObjectSystem.update_visibility(cam_pos, max_dist)`:
+    draw reach is capped by the camera far plane (render distance). Before, trees drew to 300 m and rocks to 250 m no
+    matter how low the render distance was; tree chunk visibility also added 300 m of padding. GrassField and
+    GroundCover cap their tile radius at 60 % of the camera far plane (never above their old values).
+  - `World.apply_graphics_settings` pushes the camera far plane into vegetation, rocks and terrain on every settings
+    change. `Terrain.update_visibility` also disables collision shapes of terrain chunks farther than
+    `max(reach + 120, 640) m` (far chunks leave the physics broadphase).
+  - `Villager` far-LOD: over 80 m from the player, people keep walking their route and opening doors, but skip
+    obstacle shape queries and character animation. `VillageNav` reuses one query object and exclude array.
+  - No visual downgrade at default settings.
+- **Updater**: `BUILT_VERSION` = 13. New patch `updates/v13.pck` (27,525,720 bytes, sha256
+  `bf34c7fd9afd049631ebbc0b43a3855f5f7b291ea64ef73e73c3dea6e9c66690`), `version.json` -> 13.
+- **APK**: `IsekaiMMO-v13.apk` (55,646,402 bytes, sha256
+  `2d15cd541dd65da2968e10a70bce3e243cda734cb3b71852e82b8a442699bcf3`, versionCode 4, versionName 1.3,
+  same signing key as v1/v11/v12), GitHub release `mmo-v13`. Release zip `mmo-portal-travel-update-001.zip`
+  in GitHub release `Portal_Travel_Update_001`.
+- **Dev tool**: `tools/profile_perf.gd` (build stages, steady frame CPU, transition, dungeon).
+
+### Measured (headless CPU, shared 4-vCPU test machine; no GPU, no phone)
+- Before: world build 20.6-23.8 s (terrain heightfield 8.1 s = slope limiter 4.4 s + streams 2.8 s, terrain chunks
+  7.8 s; vegetation 3.3-4.7 s; rocks 0.8 s; city 0.4-0.7 s), world free 0.3 s, headless frame ~7.4 ms at player spawn
+  (6.9 ms floor with all world/player scripts off). Disabling NPC physics saved ~0-1.0 ms, grass+cover ~0.5-1.1 ms,
+  tree/rock visibility ~0.2 ms.
+- After: world build ~16-21 s (unchanged; worker-thread chunk build was tried and gave no gain, reverted), world free
+  0.3 s, transition to dungeon 67 ms, dungeon build 2 ms (28 structure parts, 3 lights), dungeon steady frame
+  0.24-0.32 ms vs island 2.7-2.9 ms (fixed-fps run), island game 41,823 nodes -> dungeon total 184 nodes.
+- Settings test at player spawn: render distance 360 -> 50 m: visible tree chunks 7 -> 3, rock chunks 5 -> 3,
+  terrain chunks 8 -> 2, grass tiles 69 -> 56, cover tiles 65 -> 41, terrain chunks with collision off 252.
+- Tests: `tests/test_portal_dungeon.gd` 79 passed; `tests/test_city.gd` 83 passed; `tests/test_foundation.gd`
+  458 passed (all headless, `--fixed-fps 60`, exit 0).
+
+### Not verified / known issues
+- No GPU/display/phone: the dungeon look, torch light, portal use and phone FPS are NOT seen; APK not tested on a
+  phone. Render distance/settings fix measured by object counts, not by GPU frame time.
+- Island start-up is still slow (~15-20 s on this VM; terrain colour/heightfield and vegetation build in GDScript).
+- No return portal yet (not requested). Dungeon is a placeholder; no saving, no equipment/progression system exists
+  yet (player node and any data on it are preserved).

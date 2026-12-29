@@ -93,8 +93,14 @@ func _update_tiles() -> void:
 	if cam == null or terrain == null:
 		return
 	var cp := cam.global_position
+	# Follow the render distance too: at a low render distance the near ground cover
+	# shrinks with the far plane instead of keeping its full radius.
+	var eff := draw_distance
+	if cam.far > 0.0:
+		eff = minf(draw_distance, maxf(8.0, cam.far * 0.6))
+	_far2 = pow(eff + tile_size * 1.7, 2.0)
 	var ck := Vector2i(int(floor(cp.x / tile_size)), int(floor(cp.z / tile_size)))
-	var rad := int(ceil(draw_distance / tile_size)) + 1
+	var rad := int(ceil(eff / tile_size)) + 1
 	for key in tiles.keys():
 		var ctr := Vector2((key.x + 0.5) * tile_size, (key.y + 0.5) * tile_size)
 		if Vector2(cp.x, cp.z).distance_squared_to(ctr) > _far2:

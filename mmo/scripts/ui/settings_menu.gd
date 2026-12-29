@@ -14,7 +14,7 @@ signal open_changed(is_open: bool)
 const MOUSE_ID := 100000		# mouse acts as one extra finger (same idea as TouchControls)
 const BTN_RECT := Rect2(12.0, 10.0, 128.0, 48.0)	# settings button, top-left corner
 
-var world: World
+var world: Dimension
 var camera: Camera3D
 var window: Window
 var save_path := GameSettings.SAVE_PATH
@@ -58,8 +58,18 @@ func _build_styles() -> void:
 	_sb_track.bg_color = Color(1, 1, 1, 0.20)
 	_sb_track.set_corner_radius_all(7)
 
+# A dimension transition happened: point the same menu (and the same saved settings)
+# at the new dimension and camera, and apply the settings there.
+func bind_dimension(p_dimension: Dimension, p_camera: Camera3D, p_window: Window) -> void:
+	world = p_dimension
+	camera = p_camera
+	window = p_window
+	if built and window != null:
+		GameSettings.apply(settings, window, world, camera)
+		queue_redraw()
+
 # Connect the menu to the game. Loads the saved settings and applies them now.
-func setup(p_world: World, p_camera: Camera3D, p_window: Window, p_save_path: String = GameSettings.SAVE_PATH) -> void:
+func setup(p_world: Dimension, p_camera: Camera3D, p_window: Window, p_save_path: String = GameSettings.SAVE_PATH) -> void:
 	world = p_world
 	camera = p_camera
 	window = p_window

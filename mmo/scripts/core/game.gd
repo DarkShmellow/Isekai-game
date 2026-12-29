@@ -1,8 +1,16 @@
 extends Node3D
-# Root of the prototype world. Wires the world, the player, input and the UI together.
-# This is the only script that knows about every system.
+# Root of the game. Wires the current dimension (the island World, or a Dungeon),
+# the persistent Player, input and the UI together. Only ONE dimension is loaded at a
+# time: a portal transition removes and frees the old dimension scene and loads the
+# destination scene. The Player, input, UI and graphics settings stay in this root, so
+# the character and its state are kept across a transition.
 
-@onready var world: World = $World
+@onready var world: World = $World			# current island world (null while in a dungeon)
+var dungeon: Dungeon = null						# current dungeon (null while on the island)
+var dimension: Dimension = null					# the ONE loaded environment (World or Dungeon)
+var _spawn_id := ""								# spawn ID used in the current dimension
+var _traveling := false							# true while a dimension change is running
+
 @onready var player: Player = $Player
 @onready var player_input: PlayerInput = $PlayerInput
 @onready var camera_rig: CameraRig = $Player/CameraRig
@@ -23,7 +31,8 @@ var village_life: VillageLife			# villagers, path planner and their daily loop
 var city_life: CityLife					# city people (same Villager system, city path graph)
 
 func _ready() -> void:
-	_spawn = world.get_spawn_position()
+	dimension = world
+	_spawn = dimension.get_spawn_position(_spawn_id)
 	player.teleport(_spawn)
 	player.input = player_input
 	player.camera_rig = camera_rig
@@ -47,27 +56,104 @@ func _ready() -> void:
 	ui.add_child(settings_menu)
 	settings_menu.open_changed.connect(_on_settings_open_changed)
 	settings_menu.setup(world, camera_rig.get_camera(), get_viewport())
+	# The island dimension owns its people (VillageLife, CityLife) as children, so when
+	# the world scene is unloaded at a portal transition they are freed with it.
+	_setup_island_life(world)
+	_interactables = get_tree().get_nodes_in_group("interactable")
+	print("ISEKAI_READY spawn=", _spawn, " touch=", _use_touch, " npcs=", village_life.npcs.size() + city_life.npcs.size())
+
+# Create the island people for a World dimension (same systems as before).
+func _setup_island_life(island: World) -> void:
+	if island == null:
+		return
+	if island.portal != null and not island.portal.used.is_connected(_on_portal_used):
+		island.portal.used.connect(_on_portal_used)
 	# Villagers: build the path planner and place the people before we collect
 	# the usable things, so their group is complete.
 	village_life = VillageLife.new()
 	village_life.name = "VillageLife"
-	add_child(village_life)
+	island.add_child(village_life)
 	village_life.npcs_ready.connect(_refresh_interactables)
-	village_life.setup(world, player)
+	village_life.setup(island, player)
 	# City people (World City Update 001): guards, merchants, workers and citizens.
 	# Same Villager class and same daily loop, only a city path graph.
 	city_life = CityLife.new()
 	city_life.name = "CityLife"
-	add_child(city_life)
+	island.add_child(city_life)
 	city_life.npcs_ready.connect(_refresh_interactables)
-	city_life.setup(world, player)
-	_interactables = get_tree().get_nodes_in_group("interactable")
-	print("ISEKAI_READY spawn=", _spawn, " touch=", _use_touch, " npcs=", village_life.npcs.size() + city_life.npcs.size())
+	city_life.setup(island, player)
+
+# ---------- dimension transition ----------
+
+# A portal was used: go to its ONE fixed destination (see PortalLink).
+func _on_portal_used(_portal_id: String, scene_path: String, spawn_id: String) -> void:
+	enter_dimension(scene_path, spawn_id, "portal")
+
+# Unload the current dimension scene and load another dimension scene by itself.
+# The Player node, camera rig, input, UI and graphics settings are kept as they are.
+# Returns true when the transition started.
+func enter_dimension(scene_path: String, spawn_id := "", reason := "") -> bool:
+	if _traveling:
+		return false
+	if scene_path == "" or not ResourceLoader.exists(scene_path):
+		push_warning("Dimension scene not found: " + scene_path)
+		return false
+	var packed := load(scene_path) as PackedScene
+	if packed == null:
+		push_warning("Dimension scene is not a scene: " + scene_path)
+		return false
+	_traveling = true
+	# 1. Unload the old dimension: remove it from the tree at once (all its processing
+	#    stops now) and free it, including its terrain, city, NPCs, grass and so on.
+	var old_dim := dimension
+	if old_dim != null:
+		if old_dim.get_parent() == self:
+			remove_child(old_dim)
+		old_dim.queue_free()
+	dimension = null
+	world = null
+	dungeon = null
+	village_life = null
+	city_life = null
+	_interactables.clear()
+	_target = null
+	# 2. Load the new dimension scene on its own.
+	var node := packed.instantiate() as Dimension
+	if node == null:
+		push_warning("Dimension scene root must extend Dimension: " + scene_path)
+		_traveling = false
+		return false
+	node.name = "Dungeon" if node is Dungeon else "World"
+	add_child(node)
+	dimension = node
+	if node is World:
+		world = node as World
+		_setup_island_life(world)
+	elif node is Dungeon:
+		dungeon = node as Dungeon
+	# 3. Put the SAME player at the destination spawn point.
+	_spawn_id = spawn_id
+	_spawn = dimension.get_spawn_position(spawn_id)
+	player.teleport(_spawn)
+	player_input.reset_pending()
+	if camera_rig != null:
+		var cam := camera_rig.get_camera()
+		if cam != null:
+			cam.current = true
+	# 4. Apply the saved graphics settings to the new dimension (same settings).
+	if settings_menu != null:
+		settings_menu.bind_dimension(dimension, camera_rig.get_camera(), get_viewport())
+	_refresh_interactables()
+	_traveling = false
+	print("DIMENSION_ENTERED ", dimension.dimension_id, " scene=", scene_path, " spawn=", _spawn, " reason=", reason)
+	return true
 
 func _physics_process(_delta: float) -> void:
-	# Safety net: a player who falls out of the world goes back to the spawn point.
-	if player.global_position.y < world.kill_y:
-		player.teleport(_spawn)
+	if _traveling or dimension == null:
+		return
+	# Safety net: a player who falls out of the current world goes back to its spawn point.
+	if player.global_position.y < dimension.kill_y:
+		player.teleport(dimension.get_spawn_position(_spawn_id))
 	# Camera mode buttons: 3P/1P view toggle and Shift Lock toggle (touch buttons, V / C keys).
 	var want_view := player_input.consume_view()
 	var want_lock := player_input.consume_lock()

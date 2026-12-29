@@ -104,15 +104,22 @@ func _process(delta: float) -> void:
 		return
 	update_visibility(cam.global_position, cam.far)
 
+var build_timing := false
+
 func build() -> void:
 	if _built:
 		return
 	_built = true
 	cell_size = size / float(cells)
 	half_size = size * 0.5
+	var t0 := Time.get_ticks_usec()
 	_setup_noise()
 	_build_heightfield()
+	var t1 := Time.get_ticks_usec()
 	_build_chunks()
+	var t2 := Time.get_ticks_usec()
+	if build_timing:
+		print("TERRAIN_TIME heightfield_ms=", snappedf(float(t1 - t0) / 1000.0, 0.1), " chunks_ms=", snappedf(float(t2 - t1) / 1000.0, 0.1))
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam != null:
 		update_visibility(cam.global_position, cam.far)
@@ -238,13 +245,22 @@ func forest_amount(x: float, z: float) -> float:
 # Distance-based visibility for the terrain chunks. `max_dist` is the camera far plane.
 func update_visibility(cam_pos: Vector3, max_dist: float) -> void:
 	var reach := maxf(max_dist, 60.0) + 24.0
+	# Collision stays on further than drawing (the player moves fast with FAST, and the
+	# main landmarks are kept solid from every point of the island), but far terrain
+	# chunks no longer take part in physics.
+	var solid_reach := maxf(reach + 120.0, 640.0)
 	for c in chunks:
 		var a := c.aabb
 		var q := Vector3(
 			clampf(cam_pos.x, a.position.x, a.end.x),
 			clampf(cam_pos.y, a.position.y, a.end.y),
 			clampf(cam_pos.z, a.position.z, a.end.z))
-		c.mesh_instance.visible = q.distance_to(cam_pos) <= reach
+		var d := q.distance_to(cam_pos)
+		c.mesh_instance.visible = d <= reach
+		if c.shape_node != null:
+			var solid := d <= solid_reach
+			if c.shape_node.disabled == solid:
+				c.shape_node.set_deferred("disabled", not solid)
 
 # ---------------------------------------------------------------------------
 
@@ -401,9 +417,14 @@ func _build_heightfield() -> void:
 			var cw := _cliff_factor(wx, wz, inland)
 			_cliff_grid[row + ix] = cw
 			_grid[row + ix] = _raw_height_from(x, z, wx, wz, inland, cw)
+	var ta := Time.get_ticks_usec()
 	_limit_slopes()
+	var tb := Time.get_ticks_usec()
 	_setup_streams()
+	var tc := Time.get_ticks_usec()
 	_setup_pads()
+	if build_timing:
+		print("TERRAIN_TIME limits_ms=", snappedf(float(tb - ta) / 1000.0, 0.1), " streams_ms=", snappedf(float(tc - tb) / 1000.0, 0.1), " pads_ms=", snappedf(float(Time.get_ticks_usec() - tc) / 1000.0, 0.1))
 
 func _cliff_factor(wx: float, wz: float, inland: float) -> float:
 	if inland <= 0.0:
@@ -833,6 +854,13 @@ func _build_chunks() -> void:
 				chunks.append(chunk)
 
 func _build_chunk(cx: int, cz: int) -> TerrainChunk:
+	var data := _chunk_mesh_data(cx, cz)
+	if data.is_empty():
+		return null
+	return _make_chunk_node(cx, cz, data["mesh"] as Mesh, float(data["min_h"]), float(data["max_h"]))
+
+# Vertex buffer + colours of one chunk (geometry and collision are unchanged).
+func _chunk_mesh_data(cx: int, cz: int) -> Dictionary:
 	var n := cells + 1
 	var ix0 := cx * chunk_cells
 	var iz0 := cz * chunk_cells
@@ -873,15 +901,18 @@ func _build_chunk(cx: int, cz: int) -> TerrainChunk:
 			st.add_index(c)
 	var mesh := st.commit()
 	if mesh == null:
-		return null
+		return {}
+	return {"mesh": mesh, "min_h": min_h, "max_h": max_h}
 
+# Scene node, mesh instance and collision shape of one chunk (main thread only).
+func _make_chunk_node(cx: int, cz: int, mesh: Mesh, min_h: float, max_h: float) -> TerrainChunk:
 	var chunk := TerrainChunk.new()
 	chunk.name = "Chunk_%d_%d" % [cx, cz]
 	chunk.coord = Vector2i(cx, cz)
 	chunk.collision_layer = 1
 	chunk.collision_mask = 0
-	var x0 := -half_size + ix0 * cell_size
-	var z0 := -half_size + iz0 * cell_size
+	var x0 := -half_size + cx * chunk_cells * cell_size
+	var z0 := -half_size + cz * chunk_cells * cell_size
 	var span := chunk_cells * cell_size
 	chunk.aabb = AABB(Vector3(x0, min_h, z0), Vector3(span, max_h - min_h, span))
 
