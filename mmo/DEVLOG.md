@@ -1050,3 +1050,48 @@ Backup tag before the work: `Dungeon_Update_Backup` (workspace commit db05e4e = 
 - Slime collision uses a sphere and collides with the player body, so a slime that jumps into the player can land
   on the player's head (counted as a contact hit); it has no sliding avoidance. No slime attack wind-up animation.
 - No healing, respawn, weapon, boss, rewards, PvP or saving were added (not requested).
+
+## Update 15 - Dungeon Run Update: Room Generation, Encounters, Final Boss & Performance (30 Dec 2026)
+
+### What was inspected first
+- Dungeon scene (`scenes/dungeon/dungeon.tscn` + `dungeon.gd` + `dungeon_layout.gd`): 2 fixed placeholder rooms, 3 slimes, 6 torches, 52 structure parts, all built in code.
+- Combat / health / portal / settings code from updates 13-14 (`combat_*.gd`, `player_combat.gd`, `blue_slime.gd`, `game.gd`, `dimension.gd`, `game_settings.gd`, `camera_rig.gd`, `portal_*`).
+- Performance probe (`tools/profile_perf.gd`, headless, update 14 baseline saved in /tmp/perf_before.txt): the island has 41,980 nodes, 22,832 MeshInstance3D, 6,801 collision bodies (5,200 tree bodies + 1,100 rock bodies + buildings/NPCs), 33 physics scripts, 35 processing scripts; build about 20.3 s; headless frame about 7.1 ms. The dungeon had 52 nodes and a 0.4-0.5 ms game frame. On Android the heavy parts are the number of tree/rock draw calls and collision bodies in range and the slow island build - not only the terrain.
+- Existing optimisations kept: tree/rock chunk hiding by distance, per-object LOD, rock/tree collision off for hidden chunks, grass/cover tile streaming, villager far-LOD (80 m).
+
+### Room generation
+- New `DungeonGenerator` (pure data) with 4 patterns: `straight_gauntlet` (E-H-E1-H-B), `double_hall` (E-H-E1-H-E2-H-B), `bent_run` (E-H-E1-H-B with a bend), `zigzag` (E-H-E1-H-E2-H-B with two bends). Seed -> pattern + rotation (0..3) + mirror. Chain step 15 m horizontal / 18 m vertical; rooms 18 x 24 m; hallways 12 x 10 m; openings 10 m.
+- Validation: no overlaps, aligned openings, full connectivity, boss last, spawns inside sections. 80 seeds tested valid, 4 patterns seen, many arrangements.
+- Geometry: `_build_section_structure` builds rooms with wall parts beside each 10 m opening (full wall on other sides), 4 pillars, torches on existing walls and a ceiling; hallways get two side walls and open ends; visual meshes live under `Sections/Section_<id>` and collision shapes under `Structure` so visuals can be hidden without touching physics.
+
+### Encounters, hallway, gates, boss
+- `DungeonEncounter` (pure): slots, registered enemies, living count, started/cleared, `can_enter`, `frontier`, `all_before_boss_cleared`, `boss_cleared`.
+- `Dungeon`: finds the player's section every physics frame, starts the encounter only when allowed (idx <= frontier), otherwise pushes the player back to the frontier centre (`blocked_entries`, `progression_blocked`). Gates open only through `DungeonEncounter.on_enemy_defeated` returning the single clearing result.
+- `DungeonGate`: 10 x 6 x 0.6 m StaticBody3D slab with hot bars; collision layer 1; `open_gate()` disables the shape (deferred) and hides the slab, `close_gate()` does the reverse.
+- Hallways have 2 slimes each; encounter rooms 3; all use `BlueSlime` (extra hallways/rooms only spawn more of the same slime, no new ordinary enemy types).
+- `DungeonBoss` (Slime King): separate class, 300 HP, crimson body (radius 1.5, alpha 0.86) + 7 gold spikes + 2 glowing eyes, 2.2x scale, wide health bar. States DORMANT / IDLE / WINDUP / SLAM / RECOVER / STUN / DEAD. Walk 1.7 m/s, attack range 4.2 m, windup 0.7 s, slam radius 3.4 m, 18 damage, recover 1.3 s. Shared `CombatHealth`, hurtbox layer 2, `receive_hit`, `EnemyHealthBar`. Dormant = no processing, no collision shape, hidden bar.
+- Completion: `run_completed`, `boss_defeated`, `dungeon_completed`; Game adds `UI/DungeonComplete` label ("DUNGEON COMPLETE"), hidden until the boss falls.
+
+### Performance changes (measured)
+- Island tree/rock systems: `update_visibility(cam_pos, max_dist, camera)` now also frustum-culls whole chunks (AABB corner test) and separates collision from rendering. Collision is on only within `physics_distance` (trees 55 m, rocks 45 m) of the camera, independent from the view direction. `visibility_report` gives render chunks, frustum-hidden chunks and near-solid count.
+- Dungeon visibility: `update_visibility(camera)` hides a section when outside draw range (`clamp(camera.far, 25, 60)`), outside the view frustum (9 samples) or occluded by walls / closed gates (ray mask 1 to every sample). Player / camera section always drawn. Torch lights follow their section. Runs on a 0.15 s timer and on `apply_graphics_settings`.
+- Slimes: `set_active(false)` turns off `_process` and `_physics_process`, hides the bar, and wakes to IDLE on `set_active(true)`. Dungeon spawns every encounter enemy inactive. Defeated slimes/boss stop processing.
+- Rejected after measuring: throttling far villagers to 10 Hz. `CharacterBody3D.move_and_slide()` uses the engine physics step, so the far NPCs walked 6x slower and the city test failed (`0 of 20 moved`). Reverted; villagers keep their existing far-LOD (no steering shape queries, no animation) at full speed.
+- Numbers (headless, fixed 60 fps; no GPU in this sandbox):
+  - `tests/test_dungeon_run.gd`: island frame 4.0-7.0 ms (noise), dungeon idle 0.23-0.27 ms, 2 active slimes 0.28-0.33 ms, boss encounter 0.31-0.32 ms, moving between sections 0.23-0.25 ms, low vs high dungeon 0.22-0.24 ms.
+  - Island collisions: 290 tree/rock bodies solid in range under the old render-range rule -> 4 with the near rule at the test viewpoint.
+  - Island chunks drawn at 360 m: 4/119 tree chunks, 3/116 rock chunks; at 50 m: 1 tree chunk. Frustum-hidden chunks > 0 in the facing test.
+  - Dungeon scene: 5 sections + 7 slimes = 363 nodes / 7 collision bodies / 137 meshes; 7-section zigzag = 444 nodes / 9 collision bodies / 192 meshes; island is 41,993 nodes / 6,801 collision bodies / 22,832 meshes.
+  - `profile_perf.gd` after: world build 20,196 ms (before 20,270), island frame 7.43 ms (before 7.1, same noise), transition 68 ms (before 63), world freed = true; dungeon build 12 ms with 16 torches (before 4 ms, 6 torches), dungeon frame with full game 6.9 ms (before 6.9).
+  - Honest conclusion: headless CPU frame time of the island did not change measurably. The supported wins are fewer active collision bodies, fewer drawn chunks, sleeping dungeon enemies / boss, isolated dungeon scene and smaller processing list. GPU draw calls and real phone FPS were NOT measured.
+
+### Tests
+- New `tests/test_dungeon_run.gd`: 151 checks, all 14 requested items, passes with random patterns (seen passing with straight_gauntlet, bent_run, zigzag / 5 and 7 sections).
+- `tests/test_combat_dungeon.gd` updated for the generated layout (slimes parked in the entrance room, dynamic entrance wall for the wall-block test): 143 checks.
+- `tests/test_portal_dungeon.gd` 79 (dungeon node limits raised for a full run), `tests/test_city.gd` 83 (BUILT_VERSION 15), `tests/test_foundation.gd` 459 (near-collision rule). All exit 0.
+- Backup: `/tmp/mmo_v14` copy and `Dungeon_Run_Backup` tag.
+
+### Not verified / limits
+- No GPU / display / phone: generated rooms, hallways, gate look, Slime King look, torches, DUNGEON COMPLETE label, attack and culling behaviour were not seen on screen. APK not tested on a phone. Real FPS, GPU draw calls and battery were not measured.
+- Boss health / damage / timing are placeholder values; the boss has one slam attack and no phases yet.
+- No rewards, loot, saving, return portal, multiplayer instances or extra enemy / boss types were added.

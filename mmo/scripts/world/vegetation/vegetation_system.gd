@@ -19,6 +19,7 @@ const SE_FOREST_SHARE := 0.36			# part of all trees that stands in the Great For
 
 @export var view_distance := 300.0		# chunk and per-tree draw distance
 @export var lod_distance := 70.0		# near detail ends / far LOD starts
+@export var physics_distance := 55.0		# trunk collision only within this distance of the camera
 var distant_tree_lod := true			# graphics setting "Distant Tree LOD"
 @export var min_gap_forest := 3.0
 @export var min_gap_open := 3.8
@@ -37,8 +38,10 @@ var _forest2 := FastNoiseLite.new()
 var _edge := FastNoiseLite.new()
 var _clear := FastNoiseLite.new()
 var _chunk_centers: Dictionary = {}
-var _chunk_on: Dictionary = {}
+var _chunk_on: Dictionary = {}      # render state per chunk (distance + view frustum)
+var _chunk_phys: Dictionary = {}    # true while the chunk's trees have near collision
 var _vis_timer := 0.0
+var visibility_report: Dictionary = {"render_chunks": 0, "frustum_hidden": 0, "near_collision": 0}
 
 func build(t: Terrain, s: WorldSites, rng_seed: int, count: int) -> void:
 	terrain = t
@@ -119,27 +122,68 @@ func set_distant_tree_lod(enabled: bool) -> void:
 		tr.set_distant_lod(enabled)
 	_update_visibility_now()
 
-# Hide far tree chunks and show near chunks (called a few times per second).
-# Hidden chunks also switch their trees' collision off (no distant physics work).
+# Client performance (Dungeon Run Update 001):
+#   Rendering: a chunk is drawn only when it is inside the draw distance AND inside the
+#   camera view frustum. Chunks outside the view are hidden (no draw calls) and shown
+#   again as soon as the camera turns back. Rendering is the ONLY thing view culling
+#   turns off: trees near the camera keep their collision even when the camera looks
+#   away, so walking backwards into a tree still works.
+#   Physics: trunk collision is only active within physics_distance of the camera
+#   (far trees cost no physics work).
 # `max_dist` is the camera far plane: with Distant Tree LOD OFF, trees stay drawn to it.
-func update_visibility(cam_pos: Vector3, max_dist := 0.0) -> void:
+func update_visibility(cam_pos: Vector3, max_dist := 0.0, camera: Camera3D = null) -> void:
 	var reach := view_distance
 	if max_dist > 0.0:
 		# Render distance is the camera far plane. Trees are never drawn beyond it.
 		# ON: far LOD up to min(view_distance, far). OFF: full model up to the far plane.
 		reach = minf(view_distance, max_dist) if distant_tree_lod else max_dist
+	var use_frustum := camera != null and camera.is_inside_tree()
+	var draw_on := 0
+	var frustum_hidden := 0
+	var near_collision := 0
+	var phys_reach := physics_distance + chunk_size * 0.75
 	for key in chunks:
 		var c: Node3D = chunks[key]
 		var ctr: Vector3 = _chunk_centers[key]
 		var d := Vector2(cam_pos.x - ctr.x, cam_pos.z - ctr.z).length()
 		var on := d <= reach + chunk_size * 0.75
-		if _chunk_on.get(key, true) == on and c.visible == on:
-			continue
-		c.visible = on
-		_chunk_on[key] = on
-		for ch in c.get_children():
-			if ch is TreeObject:
-				(ch as TreeObject).set_active(on)
+		if on and use_frustum and not _chunk_in_frustum(camera, ctr):
+			on = false
+			frustum_hidden += 1
+		if on:
+			draw_on += 1
+		if _chunk_on.get(key, true) != on or c.visible != on:
+			c.visible = on
+			_chunk_on[key] = on
+		# Collision: near trees only, independent from what the camera looks at.
+		if d > phys_reach:
+			if bool(_chunk_phys.get(key, true)):
+				_chunk_phys[key] = false
+				for ch in c.get_children():
+					if ch is TreeObject and (ch as TreeObject).collision_layer != 0:
+						(ch as TreeObject).set_active(false)
+		else:
+			_chunk_phys[key] = true
+			for ch in c.get_children():
+				if ch is TreeObject:
+					var tr := ch as TreeObject
+					var want := Vector2(tr.position.x - cam_pos.x, tr.position.z - cam_pos.z).length() <= physics_distance
+					if (tr.collision_layer != 0) != want:
+						tr.set_active(want)
+					if want:
+						near_collision += 1
+	visibility_report = {"render_chunks": draw_on, "frustum_hidden": frustum_hidden, "near_collision": near_collision}
+
+# True when any part of the chunk box can be inside the camera view.
+func _chunk_in_frustum(camera: Camera3D, ctr: Vector3) -> bool:
+	var half := chunk_size * 0.5 + 8.0
+	if absf(camera.global_position.x - ctr.x) <= half and absf(camera.global_position.z - ctr.z) <= half:
+		return true
+	for x in [ctr.x - half, ctr.x + half]:
+		for z in [ctr.z - half, ctr.z + half]:
+			if camera.is_position_in_frustum(Vector3(float(x), 2.0, float(z))) or camera.is_position_in_frustum(Vector3(float(x), 24.0, float(z))):
+				return true
+	return false
 
 func _process(delta: float) -> void:
 	_vis_timer -= delta
@@ -151,7 +195,7 @@ func _process(delta: float) -> void:
 func _update_visibility_now() -> void:
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam != null:
-		update_visibility(cam.global_position, cam.far)
+		update_visibility(cam.global_position, cam.far, cam)
 
 # --- placement -------------------------------------------------------------
 

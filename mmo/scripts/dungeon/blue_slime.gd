@@ -40,6 +40,7 @@ const EYE_COLOR := Color(0.06, 0.08, 0.18)
 const BAR_HEIGHT := 1.55
 
 var slime_index := 0
+var active := true				# false = inactive encounter enemy: no processing, no bar
 var player: Player
 var health: CombatHealth
 var health_bar: EnemyHealthBar
@@ -91,6 +92,23 @@ func _ready() -> void:
 func set_index(i: int) -> void:
 	slime_index = i
 	wait_time = 2.0 + 0.5 * float(i)
+
+# Encounter activation (Dungeon Run Update 001): a slime in a section whose encounter
+# has not started yet is inactive: no _physics_process, no _process and no bar, so it
+# costs nothing while the player is elsewhere. set_active(true) wakes it up.
+func set_active(on: bool) -> void:
+	if state == State.DEAD:
+		on = false
+	active = on
+	set_physics_process(on)
+	set_process(on)
+	if on:
+		velocity = Vector3.ZERO
+		state = State.IDLE
+		wait_left = 0.0
+		_stuck_jumps = 0
+	if health_bar != null:
+		health_bar.visible = on and health != null and not health.is_dead
 
 func rest_position() -> Vector3:
 	return global_position + Vector3(0.0, 0.5, 0.0)
@@ -167,6 +185,8 @@ func _build_hurtbox() -> void:
 # ---------- behaviour ----------
 
 func _physics_process(delta: float) -> void:
+	if not active and state != State.DEAD:
+		return
 	if state == State.DEAD:
 		_death_t -= delta
 		if _death_t <= 0.0:
@@ -359,6 +379,7 @@ func _on_health_died(_hit: Dictionary) -> void:
 	_knock = Vector3.ZERO
 	if health_bar != null:
 		health_bar.hide_bar()
+	set_process(false)
 	if visual != null:
 		visual.visible = false
 	if hurtbox != null:
@@ -371,7 +392,7 @@ func _on_health_died(_hit: Dictionary) -> void:
 # ---------- placeholder squash / stretch ----------
 
 func _process(delta: float) -> void:
-	if visual == null or state == State.DEAD:
+	if not active or visual == null or state == State.DEAD:
 		return
 	_squash_t = maxf(_squash_t - delta, 0.0)
 	var target := Vector3(1.0, 1.0 + sin(_wobble_t * 3.0 + float(slime_index) * 1.7) * 0.035, 1.0)

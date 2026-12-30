@@ -343,7 +343,7 @@ func run() -> void:
 	check(src.contains("STALL_SECONDS") and src.contains("_fail(true)") and src.contains("pck_sha256") and src.contains("_save_state"), "updater: download, hash check, install and error handling are kept")
 	var updater_script := load("res://scripts/core/updater.gd") as GDScript
 	var built_ver: int = int(updater_script.get_script_constant_map().get("BUILT_VERSION", 0))
-	check(built_ver == 14, "updater: BUILT_VERSION is 14 for this APK")
+	check(built_ver == 15, "updater: BUILT_VERSION is 15 for this APK")
 
 	print("Results: %d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 else 0)

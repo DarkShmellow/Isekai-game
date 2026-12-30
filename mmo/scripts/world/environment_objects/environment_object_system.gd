@@ -16,6 +16,7 @@ const FORMATION_CHANCE := 0.10			# share of boulders that grow into large rock f
 
 @export var view_distance := 250.0
 @export var lod_distance := 42.0
+@export var physics_distance := 45.0		# rock collision only within this distance of the camera
 
 var terrain: Terrain
 var sites: WorldSites
@@ -27,7 +28,9 @@ var chunks_per_side := 16
 
 var _chunk_centers: Dictionary = {}
 var _chunk_on: Dictionary = {}
+var _chunk_phys: Dictionary = {}
 var _vis_timer := 0.0
+var visibility_report: Dictionary = {"render_chunks": 0, "frustum_hidden": 0, "near_collision": 0}
 
 func build(t: Terrain, s: WorldSites, rng_seed: int, count: int) -> void:
 	terrain = t
@@ -84,22 +87,58 @@ func remove_rock(rock: RockObject) -> void:
 	if is_instance_valid(rock):
 		rock.remove_object()
 
-func update_visibility(cam_pos: Vector3, max_dist := 0.0) -> void:
+# Client performance (Dungeon Run Update 001): same rules as the tree system:
+# render only chunks inside the draw distance AND the camera view frustum; keep rock
+# collision only near the camera, independent from the view direction.
+func update_visibility(cam_pos: Vector3, max_dist := 0.0, camera: Camera3D = null) -> void:
 	var reach := view_distance
 	if max_dist > 0.0:
 		reach = minf(view_distance, max_dist)	# never drawn beyond the render distance
+	var use_frustum := camera != null and camera.is_inside_tree()
+	var draw_on := 0
+	var frustum_hidden := 0
+	var near_collision := 0
+	var phys_reach := physics_distance + chunk_size * 0.75
 	for key in chunks:
 		var c: Node3D = chunks[key]
 		var ctr: Vector3 = _chunk_centers[key]
 		var d := Vector2(cam_pos.x - ctr.x, cam_pos.z - ctr.z).length()
 		var on := d <= reach + chunk_size * 0.75
-		if _chunk_on.get(key, true) == on and c.visible == on:
-			continue
-		c.visible = on
-		_chunk_on[key] = on
-		for ch in c.get_children():
-			if ch is RockObject:
-				(ch as RockObject).set_active(on)
+		if on and use_frustum and not _chunk_in_frustum(camera, ctr):
+			on = false
+			frustum_hidden += 1
+		if on:
+			draw_on += 1
+		if _chunk_on.get(key, true) != on or c.visible != on:
+			c.visible = on
+			_chunk_on[key] = on
+		if d > phys_reach:
+			if bool(_chunk_phys.get(key, true)):
+				_chunk_phys[key] = false
+				for ch in c.get_children():
+					if ch is RockObject and (ch as RockObject).collision_layer != 0:
+						(ch as RockObject).set_active(false)
+		else:
+			_chunk_phys[key] = true
+			for ch in c.get_children():
+				if ch is RockObject:
+					var rk := ch as RockObject
+					var want := Vector2(rk.position.x - cam_pos.x, rk.position.z - cam_pos.z).length() <= physics_distance
+					if (rk.collision_layer != 0) != want:
+						rk.set_active(want)
+					if want:
+						near_collision += 1
+	visibility_report = {"render_chunks": draw_on, "frustum_hidden": frustum_hidden, "near_collision": near_collision}
+
+func _chunk_in_frustum(camera: Camera3D, ctr: Vector3) -> bool:
+	var half := chunk_size * 0.5 + 8.0
+	if absf(camera.global_position.x - ctr.x) <= half and absf(camera.global_position.z - ctr.z) <= half:
+		return true
+	for x in [ctr.x - half, ctr.x + half]:
+		for z in [ctr.z - half, ctr.z + half]:
+			if camera.is_position_in_frustum(Vector3(float(x), 1.0, float(z))) or camera.is_position_in_frustum(Vector3(float(x), 20.0, float(z))):
+				return true
+	return false
 
 func _process(delta: float) -> void:
 	_vis_timer -= delta
@@ -111,7 +150,7 @@ func _process(delta: float) -> void:
 func _update_visibility_now() -> void:
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam != null:
-		update_visibility(cam.global_position, cam.far)
+		update_visibility(cam.global_position, cam.far, cam)
 
 func _random_island_point(rng: RandomNumberGenerator) -> Vector2:
 	var a := rng.randf() * TAU

@@ -94,9 +94,9 @@ func apply_graphics_settings(_settings: Dictionary, camera: Camera3D) -> void:
 		return
 	var far := camera.far
 	if vegetation != null:
-		vegetation.update_visibility(camera.global_position, far)
+		vegetation.update_visibility(camera.global_position, far, camera)
 	if env_objects != null:
-		env_objects.update_visibility(camera.global_position, far)
+		env_objects.update_visibility(camera.global_position, far, camera)
 	if terrain != null:
 		terrain.update_visibility(camera.global_position, far)
 

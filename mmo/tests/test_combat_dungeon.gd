@@ -1,5 +1,6 @@
 extends SceneTree
-# Headless checks for Dungeon Update (update 14): two-room dungeon, three blue slimes,
+# Headless checks for Dungeon Update (update 14), kept working after update 15:
+# generated dungeon, blue slimes,
 # slime jump behaviour, player health + defeat state, enemy health bars, the three-hit
 # M1 combo (window, reset, recovery), third-hit stun and the small forward hitbox.
 # Run: godot --headless --path . --fixed-fps 60 --script res://tests/test_combat_dungeon.gd
@@ -168,6 +169,7 @@ func park_all() -> void:
 	game.player_input.reset_pending()
 
 func reset_slime(s: BlueSlime, pos: Vector3) -> void:
+	s.set_active(true)
 	s.global_position = pos
 	s.velocity = Vector3.ZERO
 	s.state = BlueSlime.State.IDLE
@@ -205,68 +207,85 @@ func sphere_hit(space: PhysicsDirectSpaceState3D, pos: Vector3, r: float, mask: 
 
 func test_rooms() -> void:
 	print("--- 1. dungeon rooms ---")
-	check(DungeonLayout.ROOMS.size() == 2, "dungeon: the plan has exactly two rooms")
-	check(dungeon.rooms_built == 2, "dungeon: both rooms are built (%d)" % dungeon.rooms_built)
-	var a: Dictionary = DungeonLayout.ROOMS[0]
-	var b: Dictionary = DungeonLayout.ROOMS[1]
-	check(DungeonLayout.rooms_connected(a, b) and DungeonLayout.rooms_connected(b, a), "dungeon: the two rooms are connected by an open side (%s <-> %s)" % [a["id"], b["id"]])
-	var connected_pairs := 0
-	for i in DungeonLayout.ROOMS.size():
-		for j in range(i + 1, DungeonLayout.ROOMS.size()):
-			if DungeonLayout.rooms_connected(DungeonLayout.ROOMS[i], DungeonLayout.ROOMS[j]):
-				connected_pairs += 1
-	check(connected_pairs == 1, "dungeon: exactly one room connection exists")
+	# Update 15: the rooms now come from the room generator (patterns + seed).
+	check(dungeon.layout["valid"] and dungeon.rooms_built == dungeon.sections.size() and dungeon.sections.size() >= 4, "dungeon: a valid generated dungeon is built (%d sections, pattern %s)" % [dungeon.sections.size(), str(dungeon.layout["pattern"])])
+	var chain_ok := true
+	var secs: Array = dungeon.sections
+	for i in range(secs.size() - 1):
+		if DungeonGenerator.shared_opening(secs[i], secs[i + 1]) == "":
+			chain_ok = false
+	check(chain_ok, "dungeon: every section is connected to the next one through an aligned opening")
+	check(str(secs[0]["role"]) == "entrance" and str(secs[secs.size() - 1]["role"]) == "boss", "dungeon: entrance first, boss room last")
 	var space := dungeon.get_world_3d().direct_space_state
-	# opening between the rooms is free (no wall, no invisible blocker)
-	var passage_clear := true
-	for z in [-6.0, -3.0, 0.0, 3.0, 6.0]:
-		if sphere_hit(space, Vector3(9.0, 1.2, z), 0.35, 1):
-			passage_clear = false
-	check(passage_clear, "dungeon: the shared side is an open passage (no wall between the rooms)")
-	# walkable line from room 1 to room 2 along z = 0
-	var line_clear := true
-	var x := -6.0
-	while x <= 24.0:
-		if sphere_hit(space, Vector3(x, 1.2, 0.0), 0.3, 1):
-			line_clear = false
-			print("  blocked on walk line at x=", x)
-		x += 0.5
-	check(line_clear, "dungeon: a player can walk from the entrance room into the second room")
-	# outer walls are solid; inner shared side has no wall
-	check(sphere_hit(space, Vector3(-9.4, 1.2, 0.0), 0.3, 1) and sphere_hit(space, Vector3(27.4, 1.2, 0.0), 0.3, 1), "dungeon: outer west and east walls are solid")
-	check(sphere_hit(space, Vector3(4.0, 1.2, -12.4), 0.3, 1) and sphere_hit(space, Vector3(22.0, 1.2, 12.4), 0.3, 1), "dungeon: north and south walls are solid in both rooms")
-	# continuous floor + ceiling in both rooms (rays ignore the player standing at the spawn)
-	var floor_ok := true
-	for rx in [0.0, 9.0, 18.0]:
-		var rz := 7.5 if rx == 0.0 else 0.0
-		var ray := PhysicsRayQueryParameters3D.create(Vector3(rx, 2.0, rz), Vector3(rx, -1.0, rz), 1)
+	# every section has a solid floor at y = 0
+	var floors_ok := true
+	for sec in secs:
+		var c: Vector2 = sec["center"]
+		var ray := PhysicsRayQueryParameters3D.create(Vector3(c.x, 2.0, c.y), Vector3(c.x, -1.0, c.y), 1)
 		ray.exclude = [player.get_rid()]
 		var hit := space.intersect_ray(ray)
 		if hit.is_empty() or absf((hit["position"] as Vector3).y) > 0.05:
-			floor_ok = false
-			print("  floor ray miss at ", rx, ", ", rz, " -> ", hit)
-	check(floor_ok, "dungeon: one continuous floor at y = 0 covers both rooms and the opening")
-	# ceiling slabs are visual meshes (no collision): count them by their box meshes
+			floors_ok = false
+	check(floors_ok, "dungeon: every room and hallway has a solid floor at y = 0")
+	# walls beside an opening are solid: probe the entrance wall on a side that has a wall
+	var esec: Dictionary = secs[0]
+	var ec: Vector2 = esec["center"]
+	var esz: Vector2 = esec["size"]
+	var wall_ok := true
+	for side in esec["sides"]:
+		var n := _outward(side)
+		var half := esz.x * 0.5 if n.x != 0.0 else esz.y * 0.5
+		if not sphere_hit(space, Vector3(ec.x + n.x * (half + 0.4), 1.2, ec.y + n.y * (half + 0.4)), 0.3, 1):
+			wall_ok = false
+	check(wall_ok, "dungeon: outer walls are solid (%d wall sides of the entrance room)" % (esec["sides"] as Array).size())
+	# the passage from a section centre up to its closed gate is clear of walls
+	var passage_ok := true
+	for i in range(secs.size() - 1):
+		var gate: DungeonGate = dungeon.gate_for(str(secs[i]["id"]))
+		if gate == null:
+			continue
+		var a: Vector2 = secs[i]["center"]
+		var b: Vector2 = secs[i + 1]["center"]
+		var d := (b - a).normalized()
+		var stop := (gate.global_position - Vector3(a.x, gate.global_position.y, a.y)).dot(Vector3(d.x, 0.0, d.y)) - 0.8
+		var t := 0.0
+		while t < stop:
+			if sphere_hit(space, Vector3(a.x + d.x * t, 1.0, a.y + d.y * t), 0.3, 1, [player.get_rid()]):
+				passage_ok = false
+			t += 0.5
+	check(passage_ok, "dungeon: the passages from every section centre to its gate are open (no wall blocks the way)")
+	# ceilings: one visual slab per section
 	var ceilings := 0
 	for ch in dungeon.structure.get_children():
-		if ch is MeshInstance3D and (ch as MeshInstance3D).mesh is BoxMesh:
-			var bm := (ch as MeshInstance3D).mesh as BoxMesh
-			if absf(bm.size.y - DungeonLayout.CEILING_THICKNESS) < 0.01 and (ch as MeshInstance3D).position.y > 5.5:
-				ceilings += 1
-	check(ceilings == 2, "dungeon: both rooms have a ceiling (%d ceiling slabs)" % ceilings)
+		pass
+	for sec in secs:
+		for ch in (sec["visual"] as Node).get_children():
+			if ch is MeshInstance3D and (ch as MeshInstance3D).mesh is BoxMesh:
+				var bm := (ch as MeshInstance3D).mesh as BoxMesh
+				if absf(bm.size.y - DungeonLayout.CEILING_THICKNESS) < 0.01 and (ch as MeshInstance3D).position.y > 5.5:
+					ceilings += 1
+	check(ceilings == secs.size(), "dungeon: every section has a ceiling (%d ceiling slabs for %d sections)" % [ceilings, secs.size()])
 	check(dungeon.spawns.has("entrance") and dungeon.get_spawn_position("entrance").distance_to(DungeonLayout.SPAWNS["entrance"]) < 0.01, "dungeon: entrance spawn point is unchanged")
 
+func _outward(side: String) -> Vector2:
+	match side:
+		"west": return Vector2(-1, 0)
+		"east": return Vector2(1, 0)
+		"north": return Vector2(0, -1)
+		_: return Vector2(0, 1)
+
 func test_slimes_spawn() -> void:
-	print("--- 2. three blue slimes ---")
-	check(dungeon.slimes.size() == 3 and dungeon.slimes_root != null and dungeon.slimes_root.get_child_count() == 3, "slimes: exactly three slimes are spawned")
+	print("--- 2. blue slimes ---")
+	# Update 15: slimes are spread over the encounter rooms and hallways of the run.
+	check(dungeon.slimes.size() >= 4 and dungeon.slimes_root != null and dungeon.slimes_root.get_child_count() == dungeon.slimes.size(), "slimes: all encounter slimes are spawned under the slimes root (%d)" % dungeon.slimes.size())
 	var group_enemies := get_nodes_in_group("enemies")
-	check(group_enemies.size() == 3, "slimes: three enemies exist in the enemies group")
+	check(group_enemies.size() == dungeon.slimes.size() + (1 if dungeon.boss != null else 0), "enemies: slimes plus the one boss exist in the enemies group (%d)" % group_enemies.size())
 	var same_type := true
 	var all_blue_alpha := true
 	var all_round := true
 	var all_bars := true
-	var inside_room := true
-	var all_on_floor := true
+	var inside_section := true
+	var on_floor := true
 	var idx := 0
 	for s in dungeon.slimes:
 		if not (s is BlueSlime):
@@ -274,16 +293,16 @@ func test_slimes_spawn() -> void:
 			continue
 		if s.get_script() != dungeon.slimes[0].get_script():
 			same_type = false
-		var want: Vector3 = DungeonLayout.SLIME_SPAWNS[idx]
-		if s.global_position.distance_to(want) > 0.6:
-			inside_room = false
-			print("  slime not at spawn: ", s.global_position, " want ", want)
-		# inside the second room (x 9..27, z -12..12)
-		if s.global_position.x < 9.5 or s.global_position.x > 26.5 or s.global_position.z < -11.5 or s.global_position.z > 11.5:
-			inside_room = false
-		if absf(s.global_position.y) > 0.4 or not s.is_on_floor():
-			all_on_floor = false
-		# look: sphere body, blue, translucent
+		# each slime stands inside the section that registered it
+		var sec_idx := -1
+		for i in dungeon.sections.size():
+			if dungeon.sections[i]["enemies"].has(s):
+				sec_idx = i
+		if sec_idx < 0 or not (dungeon.sections[sec_idx]["bounds"] as Rect2).grow(-0.4).has_point(Vector2(s.global_position.x, s.global_position.z)):
+			inside_section = false
+			print("  slime not inside its section: ", s.global_position)
+		if absf(s.global_position.y) > 0.4:
+			on_floor = false
 		var body: MeshInstance3D = s.visual.get_node_or_null("Body") as MeshInstance3D
 		if body == null or not (body.mesh is SphereMesh):
 			all_round = false
@@ -291,32 +310,42 @@ func test_slimes_spawn() -> void:
 			var m := body.material_override as StandardMaterial3D
 			if m == null or m.albedo_color.b < 0.6 or m.albedo_color.b < m.albedo_color.r + 0.25 or m.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA or m.albedo_color.a >= 0.99 or m.albedo_color.a < 0.3:
 				all_blue_alpha = false
-		# health bar
-		if s.health_bar == null or not s.health_bar.visible or s.health_bar.get_parent() != s or s.health_bar.position.y < 1.0:
+		if s.health_bar == null or s.health_bar.get_parent() != s or s.health_bar.position.y < 1.0:
 			all_bars = false
 		else:
-			var bm := s.health_bar.back.material_override as StandardMaterial3D
+			var bm2 := s.health_bar.back.material_override as StandardMaterial3D
 			var fm := s.health_bar.fill.material_override as StandardMaterial3D
-			if bm == null or fm == null or bm.billboard_mode != BaseMaterial3D.BILLBOARD_ENABLED or fm.billboard_mode != BaseMaterial3D.BILLBOARD_ENABLED:
+			if bm2 == null or fm == null or bm2.billboard_mode != BaseMaterial3D.BILLBOARD_ENABLED or fm.billboard_mode != BaseMaterial3D.BILLBOARD_ENABLED:
 				all_bars = false
 		idx += 1
-	check(same_type, "slimes: all three are the same enemy type (BlueSlime)")
-	check(inside_room and all_on_floor, "slimes: all three stand on the floor of the second room")
+	check(same_type, "slimes: all ordinary enemies are the same type (BlueSlime)")
+	check(inside_section, "slimes: every slime stands inside its own encounter section")
 	check(all_round, "slimes: each has a simple rounded slime body (squashed sphere)")
 	check(all_blue_alpha, "slimes: each is blue and slightly transparent (alpha 0.72)")
 	check(all_bars, "slimes: each has a small billboard health bar above it")
-	var waits: Array = []
+	var waits_ok := true
+	for i in dungeon.sections.size():
+		var n := 0
+		for e in dungeon.sections[i]["enemies"]:
+			if e is BlueSlime:
+				if (e as BlueSlime).wait_time < 2.0 or (e as BlueSlime).wait_time > 3.0:
+					waits_ok = false
+				n += 1
+	check(waits_ok, "slimes: wait times are inside 2-3 s")
+	await pframes(6)
+	var bars_hidden := true
 	for s in dungeon.slimes:
-		waits.append(s.wait_time)
-	check(float(waits[0]) >= 2.0 and float(waits[0]) <= 3.0 and float(waits[1]) >= 2.0 and float(waits[1]) <= 3.0 and float(waits[2]) >= 2.0 and float(waits[2]) <= 3.0, "slimes: wait times are inside 2-3 s (%s)" % str(waits))
+		if (s.health_bar.visible and not s.active):
+			bars_hidden = false
+	check(bars_hidden, "slimes: health bars are hidden while their encounter has not started")
 
 func test_slime_jumps() -> void:
 	print("--- 3-6. slime jumps, waits, shorter jumps, contact damage ---")
 	var s: BlueSlime = dungeon.slimes[0]
 	park_all()
-	# --- full jump at the fixed distance ---
-	await place_player(Vector3(14.0, 0.08, -8.0))		# 6 m away > 4 m jump distance
-	reset_slime(s, Vector3(14.0, 0.08, -2.0))
+	# --- full jump at the fixed distance (inside the 18 x 24 m entrance room) ---
+	await place_player(Vector3(0.0, 0.08, -8.0))		# 6 m away > 4 m jump distance
+	reset_slime(s, Vector3(0.0, 0.08, -2.0))
 	s.player = player
 	var guard := 0
 	while s.state != BlueSlime.State.JUMP and guard < 120:
@@ -360,8 +389,8 @@ func test_slime_jumps() -> void:
 	check(is_equal_approx(player.health.current, 90.0), "contact: damage is applied on the landing hit only, not every frame")
 	# --- a very close jump: short hop directly onto the player ---
 	park_all()
-	await place_player(Vector3(14.0, 0.08, -8.0))
-	reset_slime(s, Vector3(14.0, 0.08, -7.0))		# 1.0 m away
+	await place_player(Vector3(0.0, 0.08, -8.0))
+	reset_slime(s, Vector3(0.0, 0.08, -7.0))		# 1.0 m away
 	s.player = player
 	guard = 0
 	while s.state != BlueSlime.State.JUMP and guard < 120:
@@ -379,8 +408,8 @@ func test_slime_jumps() -> void:
 	# --- second slime also jumps the fixed 4 m distance ---
 	var s2: BlueSlime = dungeon.slimes[1]
 	park_all()
-	await place_player(Vector3(20.0, 0.08, -2.0))		# 8 m from the slime spawn point
-	reset_slime(s2, Vector3(20.0, 0.08, 6.0))
+	await place_player(Vector3(0.0, 0.08, -2.0))		# 8 m from the slime start position
+	reset_slime(s2, Vector3(0.0, 0.08, 6.0))
 	s2.player = player
 	guard = 0
 	while s2.state != BlueSlime.State.JUMP and guard < 120:
@@ -393,16 +422,26 @@ func test_slime_jumps() -> void:
 	var disp2 := Vector2(s2.global_position.x - s2._jump_from.x, s2.global_position.z - s2._jump_from.z).length()
 	check(s2.jumps_started == 1 and absf(disp2 - BlueSlime.JUMP_DISTANCE) < 0.45, "slimes: a second slime jumps the same fixed distance (%.2f m)" % disp2)
 	# --- a wall hides the player: no jump at an unreachable position ---
+	# Pick a wall side of the entrance room that has no opening (the pattern can rotate
+	# the entrance, so the open side is different between runs).
 	park_all()
 	await place_player(Vector3(0.0, 0.08, 7.5))
-	reset_slime(s, Vector3(-8.0, 0.08, 0.0))		# entrance room, next to the outer west wall
+	var esec: Dictionary = dungeon.section_by_id("entrance")
+	var ec: Vector2 = esec["center"]
+	var esz: Vector2 = esec["size"]
+	var side: String = str((esec["sides"] as Array)[0])
+	var n := _outward(side)
+	var half := esz.x * 0.5 if n.x != 0.0 else esz.y * 0.5
+	var inside_d := half - 1.0
+	reset_slime(s, Vector3(ec.x + n.x * inside_d, 0.08, ec.y + n.y * inside_d))	# next to the outer wall
 	s.player = player
-	player.teleport(Vector3(-11.5, 6.0, 0.0))	# outside the room, behind the west wall (-9.4)
+	player.teleport(Vector3(ec.x + n.x * (half + 2.2), 6.0, ec.y + n.y * (half + 2.2)))	# outside, behind the wall
 	var before_jumps := s.jumps_started
 	await pframes(60)
-	check(s.jumps_started == before_jumps and s.state == BlueSlime.State.IDLE, "slimes: a wall blocks detection, so the slime does not jump at a player it cannot reach")
+	check(s.jumps_started == before_jumps and s.state == BlueSlime.State.IDLE, "slimes: a wall blocks detection, so the slime does not jump at a player it cannot reach (%s wall)" % side)
 	# the slime stays on the floor and never passes through the wall on its own
-	check(s.global_position.x > -9.0 and absf(s.global_position.y) < 0.4, "slimes: the slime stays inside the room and on the floor next to the wall (x %.2f, y %.2f)" % [s.global_position.x, s.global_position.y])
+	var stay_d := (s.global_position.x - ec.x) * n.x + (s.global_position.z - ec.y) * n.y
+	check(stay_d < half - 0.2 and absf(s.global_position.y) < 0.4, "slimes: the slime stays inside the room and on the floor next to the wall (%.2f m from the centre, y %.2f)" % [stay_d, s.global_position.y])
 	# the blocked / stuck guards exist in the enemy code (no endless hopping at a wall)
 	var slime_src := FileAccess.get_file_as_string("res://scripts/dungeon/blue_slime.gd")
 	check(slime_src.contains("_stuck_jumps >= 2") and slime_src.contains("last_land_blocked") and slime_src.contains("_clear_line"), "slimes: a blocked jump line is refused and repeated stuck jumps hold the turn until the player moves")
@@ -412,7 +451,7 @@ func test_enemy_bars() -> void:
 	print("--- 8. enemy health bars ---")
 	var s: BlueSlime = dungeon.slimes[0]
 	park_all()
-	reset_slime(s, Vector3(19.0, 0.08, -5.0))
+	reset_slime(s, Vector3(-2.0, 0.08, 0.0))
 	await pframes(10)
 	var bar := s.health_bar
 	var full_w := bar.fill_width()
@@ -423,7 +462,7 @@ func test_enemy_bars() -> void:
 	var half_w := bar.fill_width()
 	check(bar.visible and absf(half_w - full_w * 0.5) < 0.02, "bars: the bar updates at once when the enemy takes damage (%.2f -> %.2f m)" % [full_w, half_w])
 	check(absf(s.health.current - 30.0) < 0.01 and absf(bar.fill.scale.x - 0.5) < 0.02, "bars: it shows the remaining health (30 of 60)")
-	s.global_position = Vector3(21.0, 0.08, -4.0)
+	s.global_position = Vector3(2.0, 0.08, 1.0)
 	await pframes(2)
 	check(absf(bar.global_position.y - s.global_position.y - above) < 0.01 and absf(bar.global_position.x - s.global_position.x) < 0.01, "bars: the bar follows the enemy when it moves (always above it)")
 	s.health.restore()
@@ -545,12 +584,17 @@ func test_stun_and_hitbox() -> void:
 	var s_b: BlueSlime = dungeon.slimes[1]
 	var s_c: BlueSlime = dungeon.slimes[2]
 	park_all()
-	# put the three slimes out of the way first
-	reset_slime(s_b, Vector3(25.0, 0.08, -10.0))
-	reset_slime(s_c, Vector3(25.0, 0.08, 10.0))
+	# put other slimes out of the way first (back row of the entrance room, behind the player)
+	for i in dungeon.slimes.size():
+		if dungeon.slimes[i] != s:
+			reset_slime(dungeon.slimes[i], Vector3(-8.0 + 1.3 * float(i), 0.08, -9.6))
+	dungeon.slimes[0].global_position = Vector3(0.0, 0.08, 1.4)
 	# --- 12: full combo on a slime in front: damage 12 + 14 + 20, third hit stuns ---
-	await place_player(Vector3(14.0, 0.08, 0.0), 0.0)		# facing +Z
-	reset_slime(s, Vector3(14.0, 0.08, 1.4))			# slime 1.4 m in front
+	await place_player(Vector3(0.0, 0.08, 0.0), 0.0)		# facing +Z
+	reset_slime(s, Vector3(0.0, 0.08, 1.4))			# slime 1.4 m in front
+	for i in dungeon.slimes.size():
+		if dungeon.slimes[i] != s and dungeon.slimes[i] != s_b and dungeon.slimes[i] != s_c:
+			reset_slime(dungeon.slimes[i], Vector3(-8.0 + 1.3 * float(i), 0.08, -9.6))
 	s.health.restore()
 	# keep the slime still for the test (it is waiting on the ground, player in sight)
 	s.state = BlueSlime.State.WAIT
@@ -593,10 +637,10 @@ func test_stun_and_hitbox() -> void:
 	await wait_combo_state(player.combat.combo, CombatCombo.State.IDLE, 160)
 	# --- 14: small forward-facing hitbox ---
 	park_all()
-	await place_player(Vector3(14.0, 0.08, 0.0), 0.0)		# facing +Z
-	reset_slime(s, Vector3(14.0, 0.08, 1.5))			# in front, inside reach
-	reset_slime(s_b, Vector3(14.0, 0.08, -0.6))		# directly behind the player
-	reset_slime(s_c, Vector3(16.4, 0.08, 0.8))		# front-right, out of the small box
+	await place_player(Vector3(0.0, 0.08, 0.0), 0.0)		# facing +Z
+	reset_slime(s, Vector3(0.0, 0.08, 1.5))			# in front, inside reach
+	reset_slime(s_b, Vector3(0.0, 0.08, -0.6))		# directly behind the player
+	reset_slime(s_c, Vector3(2.4, 0.08, 0.8))		# front-right, out of the small box
 	s.health.restore()
 	s_b.health.restore()
 	s_c.health.restore()
@@ -620,9 +664,9 @@ func test_stun_and_hitbox() -> void:
 	# hitbox follows the facing direction: face +X, slime in front along +X is hit; old front is not
 	player.combat.combo.cancel()
 	park_all()
-	await place_player(Vector3(14.0, 0.08, 0.0), PI * 0.5)	# facing +X
-	reset_slime(s, Vector3(15.5, 0.08, 0.0))			# in front along +X
-	reset_slime(s_b, Vector3(12.5, 0.08, 0.0))		# behind along -X
+	await place_player(Vector3(0.0, 0.08, 0.0), PI * 0.5)	# facing +X
+	reset_slime(s, Vector3(1.5, 0.08, 0.0))			# in front along +X
+	reset_slime(s_b, Vector3(-2.5, 0.08, 0.0))		# behind along -X
 	s.health.restore()
 	s_b.health.restore()
 	check(absf(CombatAttack.forward(PI * 0.5).x - 1.0) < 0.001, "hitbox: facing yaw turns the forward direction (yaw 90 deg -> +X)")
@@ -633,8 +677,8 @@ func test_stun_and_hitbox() -> void:
 	player.combat.combo.cancel()
 	# out of reach: an enemy in front but farther than the small box is not hit
 	park_all()
-	await place_player(Vector3(14.0, 0.08, 0.0), PI * 0.5)
-	reset_slime(s, Vector3(14.0 + 3.2, 0.08, 0.0))
+	await place_player(Vector3(0.0, 0.08, 0.0), PI * 0.5)
+	reset_slime(s, Vector3(3.2, 0.08, 0.0))
 	s.health.restore()
 	tap_attack()
 	await pframes(2)
@@ -644,8 +688,8 @@ func test_stun_and_hitbox() -> void:
 	# --- generic target: the M1 system is not hard-coded for slimes ---
 	park_all()
 	await place_player(Vector3(0.0, 0.08, 0.0), 0.0)
-	for sl in dungeon.slimes:
-		reset_slime(sl, Vector3(25.0, 0.08, -11.0 + 1.5 * float(sl.slime_index)))
+	for i in dungeon.slimes.size():
+		reset_slime(dungeon.slimes[i], Vector3(-8.0 + 1.3 * float(i), 0.08, -9.6))
 	var dummy := DummyTarget.new()
 	dummy.name = "DummyTarget"
 	dummy.position = Vector3(0.0, 0.0, 1.2)
@@ -730,9 +774,11 @@ func test_slime_defeat() -> void:
 	print("--- 8. enemy defeated ---")
 	park_all()
 	var s: BlueSlime = dungeon.slimes[0]
-	reset_slime(s, Vector3(14.0, 0.08, 1.4))
+	park_all()
+	reset_slime(s, Vector3(0.0, 0.08, 1.4))
 	s.health.restore()
-	await place_player(Vector3(14.0, 0.08, 0.0), 0.0)
+	await place_player(Vector3(0.0, 0.08, 0.0), 0.0)
+	var enemies_before := get_nodes_in_group("enemies").size()
 	var was_defeated: Array = []
 	s.defeated.connect(func(sl): was_defeated.append(sl))
 	# two hits leave it alive, the third one defeats it
@@ -747,13 +793,13 @@ func test_slime_defeat() -> void:
 	check(not enemy_still_hittable(s), "defeat: a defeated slime is no longer a valid hit target")
 	await pframes(25)
 	check(not is_instance_valid(s), "defeat: the defeated slime is removed from the scene")
-	check(get_nodes_in_group("enemies").size() == 2, "defeat: two slimes are left after one is defeated")
+	check(get_nodes_in_group("enemies").size() == enemies_before - 1, "defeat: exactly one enemy is gone after one slime is defeated (%d left)" % get_nodes_in_group("enemies").size())
 	player.combat.combo.cancel()
 
 func enemy_still_hittable(s: BlueSlime) -> bool:
 	var space := dungeon.get_world_3d().direct_space_state
 	var def3 := CombatAttack.attack_for(3)
-	var found := CombatAttack.hit_test(space, Vector3(14.0, 0.08, 0.0), 0.0, def3, [player.get_rid()])
+	var found := CombatAttack.hit_test(space, Vector3(0.0, 0.08, 0.0), 0.0, def3, [player.get_rid()])
 	for t in found:
 		if t == s:
 			return true
@@ -820,7 +866,7 @@ func test_touch_and_architecture() -> void:
 	check(slime_src.contains("func receive_hit") and slime_src.contains("CombatHealth") and slime_src.contains("apply_stun") and not slime_src.contains("CombatCombo") and not slime_src.contains("AttackHitbox"), "architecture: the slime only implements receive_hit and its own movement; it has no M1 combo code of its own")
 	check(player.has_method("receive_hit") and dungeon.slimes[1].has_method("receive_hit"), "architecture: the player and enemies share the same receive_hit combatant entry point (ready for PvP)")
 	var dim_src := FileAccess.get_file_as_string("res://scripts/dungeon/dungeon.gd")
-	check(dim_src.contains("bind_player") and dim_src.contains("SLIME_SPAWNS"), "architecture: the dungeon only spawns enemies from the layout table and gives them the persistent player")
+	check(dim_src.contains("bind_player") and dim_src.contains("DungeonGenerator.generate") and dim_src.contains("BlueSlime.new()"), "architecture: the dungeon spawns its enemies from the generated layout and gives them the persistent player")
 	# settings menu still works in the dungeon and blocks attack input while open
 	var sm: SettingsMenu = game.settings_menu
 	check(sm != null and sm.world == dungeon, "preserved: the graphics settings stay bound to the loaded dungeon dimension")

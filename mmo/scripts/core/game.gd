@@ -20,6 +20,7 @@ var _traveling := false							# true while a dimension change is running
 
 var settings_menu: SettingsMenu				# graphics settings button and panel (top-left)
 var health_bar: PlayerHealthBar				# player health display + DEFEATED message
+var complete_label: Label					# "DUNGEON COMPLETE" shown when the boss is defeated
 
 const INTERACT_RANGE := 2.2		# metres from the middle of a door
 
@@ -63,6 +64,25 @@ func _ready() -> void:
 	health_bar.name = "PlayerHealthBar"
 	ui.add_child(health_bar)
 	health_bar.bind(player)
+	# Dungeon run result message (Dungeon Run Update 001): hidden until the boss falls.
+	complete_label = Label.new()
+	complete_label.name = "DungeonComplete"
+	complete_label.text = "DUNGEON COMPLETE"
+	complete_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	complete_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	complete_label.anchor_left = 0.0
+	complete_label.anchor_right = 1.0
+	complete_label.anchor_top = 0.3
+	complete_label.anchor_bottom = 0.3
+	complete_label.offset_top = -40.0
+	complete_label.offset_bottom = 40.0
+	complete_label.add_theme_font_size_override("font_size", 52)
+	complete_label.add_theme_color_override("font_color", Color(1.0, 0.86, 0.42))
+	complete_label.add_theme_color_override("font_outline_color", Color(0.06, 0.05, 0.08))
+	complete_label.add_theme_constant_override("outline_size", 12)
+	complete_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	complete_label.visible = false
+	ui.add_child(complete_label)
 	# The island dimension owns its people (VillageLife, CityLife) as children, so when
 	# the world scene is unloaded at a portal transition they are freed with it.
 	_setup_island_life(world)
@@ -122,6 +142,8 @@ func enter_dimension(scene_path: String, spawn_id := "", reason := "") -> bool:
 	dungeon = null
 	village_life = null
 	city_life = null
+	if complete_label != null:
+		complete_label.visible = false
 	_interactables.clear()
 	_target = null
 	# 2. Load the new dimension scene on its own.
@@ -138,6 +160,8 @@ func enter_dimension(scene_path: String, spawn_id := "", reason := "") -> bool:
 		_setup_island_life(world)
 	elif node is Dungeon:
 		dungeon = node as Dungeon
+		if not dungeon.dungeon_completed.is_connected(_on_dungeon_completed):
+			dungeon.dungeon_completed.connect(_on_dungeon_completed)
 	# The dimension gets the persistent Player (dungeon enemies attack this player).
 	node.bind_player(player)
 	# 3. Put the SAME player at the destination spawn point.
@@ -156,6 +180,12 @@ func enter_dimension(scene_path: String, spawn_id := "", reason := "") -> bool:
 	_traveling = false
 	print("DIMENSION_ENTERED ", dimension.dimension_id, " scene=", scene_path, " spawn=", _spawn, " reason=", reason)
 	return true
+
+# The dungeon run is complete: show the result message (no rewards or loot yet).
+func _on_dungeon_completed() -> void:
+	if complete_label != null:
+		complete_label.visible = true
+	print("DUNGEON_COMPLETED")
 
 func _physics_process(_delta: float) -> void:
 	if _traveling or dimension == null:

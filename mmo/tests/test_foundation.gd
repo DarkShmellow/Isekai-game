@@ -637,14 +637,25 @@ func run() -> void:
 	check(mazat != null and mazat.mode == "idle", "avatar returns to idle after the landing pose (got %s)" % (mazat.mode if mazat != null else "none"))
 
 	# ---------- F. prop collision shapes match the visible model ----------
+	# Dungeon Run Update 001: trunk/rock collision only stays on near the viewpoint.
+	# For the shape checks the near-collision radius is opened wide, then restored.
+	var f_phys_t: float = world.vegetation.physics_distance
+	var f_phys_r: float = world.env_objects.physics_distance
+	world.vegetation.physics_distance = 100000.0
+	world.env_objects.physics_distance = 100000.0
+	world.vegetation.update_visibility(world.get_spawn_position(), 0.0)
+	world.env_objects.update_visibility(world.get_spawn_position(), 0.0)
 	var pspace := root.find_world_3d().direct_space_state
 	var tree_body: StaticBody3D = null
 	var rock_body: StaticBody3D = null
 	var f_spawn := world.get_spawn_position()
 	var f_best_t := 1e9
+	# Dungeon Run Update 001: tree trunk / rock collision is only active near the
+	# viewpoint (physics_distance), so pick the nearest objects and put the viewpoint
+	# next to them before the collision checks.
 	for child in world.vegetation.trees:
 		var f_tr := child as TreeObject
-		if f_tr == null or f_tr.collision_layer == 0:
+		if f_tr == null:
 			continue
 		var f_td := Vector2(f_tr.position.x - f_spawn.x, f_tr.position.z - f_spawn.z).length()
 		if f_td < f_best_t:
@@ -653,13 +664,17 @@ func run() -> void:
 	var f_best_r := 1e9
 	for child in world.env_objects.rocks:
 		var f_rk := child as RockObject
-		if f_rk == null or f_rk.collision_layer == 0:
+		if f_rk == null:
 			continue
 		var f_rd := Vector2(f_rk.position.x - f_spawn.x, f_rk.position.z - f_spawn.z).length()
 		if f_rd < f_best_r:
 			f_best_r = f_rd
 			rock_body = f_rk
-	check(tree_body != null and rock_body != null, "a tree and a rock exist for the collision checks")
+	if tree_body != null:
+		world.vegetation.update_visibility(tree_body.position, 0.0)
+	if rock_body != null:
+		world.env_objects.update_visibility(rock_body.position, 0.0)
+	check(tree_body != null and rock_body != null and tree_body.collision_layer != 0 and rock_body.collision_layer != 0, "a tree and a rock exist and are solid near the viewpoint for the collision checks")
 	if tree_body != null and rock_body != null:
 		# --- tree: slim trunk cylinder only, leaves are not solid ---
 		var tree_col: CollisionShape3D = null
@@ -740,6 +755,12 @@ func run() -> void:
 			check(side_got > side_want * 0.5 and side_got <= side_want + 0.05 * rs, "rock collision side matches the visible rock width (%.2f vs %.2f)" % [side_got, side_want])
 			check(absf(rbox.position.y - rbox.size.y * 0.0) < 6.0 and rock_body.position.y + rbox.position.y <= rp.y + 0.05, "rock base sits on its ground position (visible bottom at %.2f)" % (rbox.position.y))
 
+	# restore the normal near-collision radius for the later world checks
+	world.vegetation.physics_distance = f_phys_t
+	world.env_objects.physics_distance = f_phys_r
+	var f_spawn_back := world.get_spawn_position()
+	world.vegetation.update_visibility(f_spawn_back, 0.0)
+	world.env_objects.update_visibility(f_spawn_back, 0.0)
 	# ---------- G. village prototype 001 ----------
 	var village: Village = world.village
 	check(village != null and village.get_parent() == world, "village node exists in the world")
@@ -2742,10 +2763,16 @@ func run() -> void:
 			w_t_vis += 1
 	var w_v_vis := 0
 	var w_v_meshes := 0
+	# Dungeon Run Update 001 collision rule: a tree trunk is solid only within
+	# physics_distance of the viewpoint (far trees cost no physics work), independent
+	# from what the camera looks at.
 	var w_hidden_tree_col_ok := true
 	var w_hidden_tree_seen := false
 	var w_visible_tree_col_ok := true
 	var w_visible_tree_seen := false
+	var w_near_tree_seen := false
+	var w_far_visible_tree_seen := false
+	var w_cam_pos: Vector3 = w_cam.global_position
 	for key in w_veg.chunks:
 		var w_chunk_node: Node3D = w_veg.chunks[key]
 		if w_chunk_node.visible:
@@ -2753,9 +2780,17 @@ func run() -> void:
 			w_v_meshes += count_meshes(w_chunk_node)
 			for ch in w_chunk_node.get_children():
 				if ch is TreeObject:
+					var wt := ch as TreeObject
 					w_visible_tree_seen = true
-					if (ch as TreeObject).collision_layer == 0:
-						w_visible_tree_col_ok = false
+					var wd := Vector2(wt.position.x - w_cam_pos.x, wt.position.z - w_cam_pos.z).length()
+					if wd <= w_veg.physics_distance:
+						w_near_tree_seen = true
+						if wt.collision_layer == 0:
+							w_visible_tree_col_ok = false
+					elif wd > w_veg.physics_distance + 1.0:
+						w_far_visible_tree_seen = true
+						if wt.collision_layer != 0:
+							w_visible_tree_col_ok = false
 		else:
 			for ch in w_chunk_node.get_children():
 				if ch is TreeObject:
@@ -2769,7 +2804,8 @@ func run() -> void:
 	check(w_t_vis > 0 and w_t_vis < w_t.chunks.size(), "world 6: far terrain chunks are hidden (distance-based visibility: %d of %d visible at spawn)" % [w_t_vis, w_t.chunks.size()])
 	check(w_veg.chunks.size() >= 50 and w_v_vis > 0 and w_v_vis < w_veg.chunks.size(), "world 6: far tree chunks are hidden (distance-based visibility: %d of %d visible at spawn)" % [w_v_vis, w_veg.chunks.size()])
 	check(w_rocks.chunks.size() >= 40 and w_r_vis > 0 and w_r_vis < w_rocks.chunks.size(), "world 6: far rock chunks are hidden (distance-based visibility: %d of %d visible at spawn)" % [w_r_vis, w_rocks.chunks.size()])
-	check(w_hidden_tree_seen and w_hidden_tree_col_ok and w_visible_tree_seen and w_visible_tree_col_ok, "world 6: trees in hidden chunks switch their collision off (no distant physics work); near trees stay solid")
+	check(w_hidden_tree_seen and w_hidden_tree_col_ok, "world 6: trees in hidden (far) chunks switch their collision off (no distant physics work)")
+	check(w_visible_tree_seen and w_visible_tree_col_ok and (w_near_tree_seen or not w_far_visible_tree_seen), "world 6: collision follows distance: near trees stay solid, far drawn trees have no collision (%s near solid, %s far drawn without collision)" % [str(w_near_tree_seen), str(w_far_visible_tree_seen)])
 	var w_chunk_mesh: Mesh = w_t.chunks[0].mesh_instance.mesh
 	var w_chunk_verts: PackedVector3Array = w_chunk_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	check(w_chunk_verts.size() == 1681 and w_chunk_mesh.get_surface_count() == 1, "world 6: terrain chunk meshes stay light (41 x 41 vertices per 400 m chunk)")

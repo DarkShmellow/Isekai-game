@@ -233,7 +233,9 @@ func open_game_and_travel(use_real_input: bool) -> Dictionary:
 	count_nodes(game, gcount)
 	out["dungeon_counts"] = dcount
 	out["game_counts"] = gcount
-	check(int(gcount["nodes"]) < 400 and int(gcount["collision"]) < 12 and int(gcount["physics"]) < 20, "dungeon: total scene is small and light (%d nodes, %d collision bodies, %d physics scripts, %d processing scripts)" % [gcount["nodes"], gcount["collision"], gcount["physics"], gcount["processing"]])
+	# Update 15: the dungeon is now a generated run (entrance, hallways, encounter rooms,
+	# boss room, gates, enemies), so the limits scale with the run, still far below the island.
+	check(int(gcount["nodes"]) < 1200 and int(gcount["collision"]) < 40 and int(gcount["physics"]) < 40, "dungeon: total scene is small and light (%d nodes, %d collision bodies, %d physics scripts, %d processing scripts)" % [gcount["nodes"], gcount["collision"], gcount["physics"], gcount["processing"]])
 	check(int(gcount["nodes"]) * 20 < int(out["old_counts"]["nodes"]), "dungeon: far fewer nodes than the island (%d vs %d)" % [gcount["nodes"], out["old_counts"]["nodes"]])
 	# ---- 7. CPU frame cost in the dungeon vs the island ----
 	await pframes(90)
