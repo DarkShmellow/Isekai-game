@@ -7,6 +7,8 @@ extends CharacterBody3D
 
 signal jumped
 signal landed
+signal defeated				# health reached zero: basic death / defeat state
+signal revived					# restored to full health (for future respawn / healing)
 
 @export_group("Movement")
 @export var walk_speed := 2.2		# m/s, matches the walk clip speed
@@ -34,9 +36,15 @@ signal landed
 @export var jump_buffer_time := 0.12
 @export var fall_limit := -25.0
 
+@export_group("Health")
+@export var max_health := 100.0		# maximum health (see CombatHealth, shared with enemies)
+
 # Set by Game (or left null in tests).
 var input: PlayerInput
 var camera_rig: CameraRig
+var health: CombatHealth			# health component (child node "Health", created on ready)
+var combat: PlayerCombat			# M1 combat component (child node "Combat")
+var is_defeated := false			# true after health reached zero
 
 # Intent (camera-relative). x = strafe right, y = forward. Length 0 or 1.
 var move_intent := Vector2.ZERO
@@ -53,6 +61,16 @@ var _fast_active := false
 func _ready() -> void:
 	if camera_rig == null:
 		camera_rig = get_node_or_null("CameraRig") as CameraRig
+	combat = get_node_or_null("Combat") as PlayerCombat
+	if combat != null:
+		combat.player = self
+	health = get_node_or_null("Health") as CombatHealth
+	if health == null:
+		health = CombatHealth.new()
+		health.name = "Health"
+		add_child(health)
+	health.configure(max_health)
+	health.died.connect(_on_health_died)
 
 # Put the player at a world position and clear motion (spawn, respawn).
 func teleport(pos: Vector3) -> void:
@@ -67,7 +85,49 @@ func teleport(pos: Vector3) -> void:
 func queue_jump() -> void:
 	_jump_buffer = jump_buffer_time
 
+# Common combatant entry point (same as enemies and future PvP targets): any attack
+# with a "damage" value hurts the player through its CombatHealth component.
+func receive_hit(attack: Dictionary, attacker: Node = null, _hit_pos := Vector3.ZERO) -> float:
+	if is_defeated or health == null:
+		return 0.0
+	return health.apply_damage(float(attack.get("damage", 0.0)), attacker, attack)
+
+func _on_health_died(_hit: Dictionary = {}) -> void:
+	if is_defeated:
+		return
+	is_defeated = true
+	velocity = Vector3.ZERO
+	horizontal_speed = 0.0
+	state = &"idle"
+	if combat != null:
+		combat.combo.cancel()
+	defeated.emit()
+
+# Make the player alive and full again (for a future respawn or healing; not used yet).
+func revive() -> void:
+	if health != null:
+		health.restore()
+	is_defeated = false
+	revived.emit()
+
 func _physics_process(delta: float) -> void:
+	if is_defeated:
+		# Defeat state: no input, no movement, no jumping or attacking. Gravity still
+		# applies so the body rests on the floor.
+		move_intent = Vector2.ZERO
+		run_intent = false
+		if input != null:
+			input.consume_jump()
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if is_on_floor():
+			velocity.y = 0.0
+		else:
+			velocity.y -= gravity * delta
+		move_and_slide()
+		horizontal_speed = 0.0
+		state = &"idle"
+		return
 	if input != null:
 		move_intent = input.move_vector()
 		run_intent = input.run_wanted()

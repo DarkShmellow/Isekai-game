@@ -21,6 +21,10 @@ var look: Dictionary = {}
 var jump_kind := "air"
 var jump_phase := 0.0
 var jump_vy := 0.0
+# M1 attack pose, made in code (temporary placeholder): kind = 1 | 2 | 3 (three
+# different attacks), phase 0..1 across the whole hit. Mode "attack" blends it in.
+var attack_kind := 1
+var attack_phase := 0.0
 
 var _model: Node3D
 var _skeleton: Skeleton3D
@@ -37,6 +41,7 @@ var _crawl := 0.0
 var _carry := 0.0
 var _held := 0.0
 var _jump := 0.0
+var _attack := 0.0
 var _loco := 0.0
 var _walk_t := 0.0
 var _run_t := 0.0
@@ -203,6 +208,7 @@ func animate(dt: float, speed := 0.0) -> void:
 	_carry = move_toward(_carry, 1.0 if mode == "carry" else 0.0, dt * 5.0)
 	_held = move_toward(_held, 1.0 if mode == "held" else 0.0, dt * 5.0)
 	_jump = move_toward(_jump, 1.0 if mode == "jump" else 0.0, dt * 10.0)
+	_attack = move_toward(_attack, 1.0 if mode == "attack" else 0.0, dt * 18.0)
 	_loco = move_toward(_loco, 1.0 if moving else 0.0, dt * 7.0)
 	var target_amp := clampf(speed * 0.2, 0.34, 0.68) if moving else 0.0
 	_amp = move_toward(_amp, target_amp, dt * 4.0)
@@ -226,12 +232,13 @@ func animate(dt: float, speed := 0.0) -> void:
 	var carry := _carry
 	var held := _held
 	var jump := _jump
+	var attack := _attack
 
 	# Wear the clip pose (idle -> walk -> run) by the moving weight. When clips are
 	# missing the code pose below does all the work, like before.
 	var proc_w := 0.0
 	if _clip_ok:
-		proc_w = clampf(maxf(maxf(maxf(sneak, crawl), maxf(carry, held)), jump), 0.0, 1.0)
+		proc_w = clampf(maxf(maxf(maxf(sneak, crawl), maxf(carry, held)), maxf(jump, attack)), 0.0, 1.0)
 		var wclip := "walk"
 		if female and _loco_res.has_clip("girl_walk"):
 			wclip = "girl_walk"
@@ -316,6 +323,14 @@ func animate(dt: float, speed := 0.0) -> void:
 				if jp.has(bn):
 					var qj: Quaternion = jp[bn]
 					pq[bn] = (pq[bn] as Quaternion).slerp(qj, jump)
+		# M1 attack pose (three different swings) replaces the body pose by _attack.
+		if attack > 0.0001:
+			var ap := _attack_pose()
+			proc_y = lerpf(proc_y, float(ap["y"]), attack)
+			for bn in pq.keys():
+				if ap.has(bn):
+					var qa: Quaternion = ap[bn]
+					pq[bn] = (pq[bn] as Quaternion).slerp(qa, attack)
 		if _clip_ok:
 			for i in _clip_names.size():
 				var bn: String = _clip_names[i]
@@ -337,6 +352,93 @@ func animate(dt: float, speed := 0.0) -> void:
 	if _clip_ok:
 		for i in _clip_names.size():
 			_skeleton.set_bone_pose_rotation(_clip_idx[i], _clip_pose[i])
+
+# Body pose for the M1 attacks (temporary placeholder poses made in code, no clips).
+# kind 1: right-hand slash (right to left); kind 2: left-hand backhand (left to right);
+# kind 3: two-hand overhead smash. Phase: wind-up 0..0.22, strike 0.20..0.52, back to
+# neutral after 0.55. Returns the same bones as _jump_pose() plus "y".
+func _attack_pose() -> Dictionary:
+	var p := clampf(attack_phase, 0.0, 1.0)
+	var wind := smoothstep(0.0, 0.22, p)
+	var strike := smoothstep(0.20, 0.52, p)
+	var back := smoothstep(0.55, 1.0, p)
+	var k := 1.0 - back			# 1 during the attack, 0 when back to neutral
+	var hips_p := 0.05
+	var spine_p := 0.04
+	var chest_p := 0.03
+	var chest_yaw := 0.0
+	var arm_roll_l := 1.42
+	var arm_roll_r := 1.42
+	var arm_l := 0.0
+	var arm_r := 0.0
+	var bend_l := 0.25
+	var bend_r := 0.25
+	var lw_l := -0.10
+	var lw_r := 0.10
+	var kn_l := 0.12
+	var kn_r := 0.12
+	var y := 0.0
+	match attack_kind:
+		2:
+			# left-hand backhand slash
+			chest_yaw = (0.60 * (1.0 - strike) - 0.70 * strike) * k
+			chest_p = 0.10 + 0.16 * strike
+			arm_roll_l = 0.78
+			arm_l = lerpf(lerpf(0.75, 0.95, wind), -1.55, strike) * k
+			bend_l = lerpf(0.95, 0.22, strike)
+			arm_roll_r = 1.0
+			arm_r = -0.55
+			bend_r = 1.05
+			lw_r = -0.35 * strike
+			kn_r = 0.12 + 0.22 * strike
+		3:
+			# two-hand overhead smash
+			chest_yaw = 0.0
+			hips_p = lerpf(lerpf(0.10, -0.18, wind), 0.45, strike) * k + 0.02
+			spine_p = lerpf(lerpf(0.06, -0.10, wind), 0.24, strike) * k
+			chest_p = lerpf(lerpf(0.04, -0.08, wind), 0.18, strike) * k
+			arm_roll_l = 0.60
+			arm_roll_r = 0.60
+			arm_l = lerpf(lerpf(0.30, -2.35, wind), -0.45, strike)
+			arm_r = arm_l
+			bend_l = lerpf(1.55, 0.30, strike)
+			bend_r = bend_l
+			lw_l = -0.30 * strike
+			lw_r = -0.20 * strike
+			kn_l = 0.12 + 0.55 * strike
+			kn_r = 0.12 + 0.50 * strike
+			y = 0.10 * wind * (1.0 - strike)
+		_:
+			# right-hand slash
+			chest_yaw = (-0.60 * (1.0 - strike) + 0.70 * strike) * k
+			chest_p = 0.10 + 0.16 * strike
+			arm_roll_r = 0.78
+			arm_r = lerpf(lerpf(0.75, 0.95, wind), -1.55, strike) * k
+			bend_r = lerpf(0.95, 0.22, strike)
+			arm_roll_l = 1.0
+			arm_l = -0.55
+			bend_l = 1.05
+			lw_l = -0.35 * strike
+			kn_l = 0.12 + 0.22 * strike
+	return {
+		"J_Bip_C_Hips": _q_pose("J_Bip_C_Hips", hips_p, 0.0, 0.0),
+		"J_Bip_C_Spine": _q_pose("J_Bip_C_Spine", spine_p, chest_yaw * 0.3, 0.0),
+		"J_Bip_C_Chest": _q_pose("J_Bip_C_Chest", chest_p, chest_yaw * 0.7, 0.0),
+		"J_Bip_C_UpperChest": _q_pose("J_Bip_C_UpperChest", chest_p * 0.5, chest_yaw * 0.5, 0.0),
+		"J_Bip_C_Neck": _q_pose("J_Bip_C_Neck", -chest_p * 0.3, -chest_yaw * 0.3, 0.0),
+		"J_Bip_C_Head": _q_pose("J_Bip_C_Head", -chest_p * 0.5, -chest_yaw * 0.4, 0.0),
+		"J_Bip_L_UpperLeg": _q_pose("J_Bip_L_UpperLeg", lw_l - hips_p, 0.0, 0.0),
+		"J_Bip_R_UpperLeg": _q_pose("J_Bip_R_UpperLeg", lw_r - hips_p, 0.0, 0.0),
+		"J_Bip_L_LowerLeg": _q_pose("J_Bip_L_LowerLeg", kn_l, 0.0, 0.0),
+		"J_Bip_R_LowerLeg": _q_pose("J_Bip_R_LowerLeg", kn_r, 0.0, 0.0),
+		"J_Bip_L_Foot": _q_pose("J_Bip_L_Foot", 0.0, 0.0, 0.0),
+		"J_Bip_R_Foot": _q_pose("J_Bip_R_Foot", 0.0, 0.0, 0.0),
+		"J_Bip_L_UpperArm": _q_arm("J_Bip_L_UpperArm", -arm_roll_l, arm_l),
+		"J_Bip_R_UpperArm": _q_arm("J_Bip_R_UpperArm", arm_roll_r, arm_r),
+		"J_Bip_L_LowerArm": _q_pose("J_Bip_L_LowerArm", 0.0, -bend_l, 0.0),
+		"J_Bip_R_LowerArm": _q_pose("J_Bip_R_LowerArm", 0.0, bend_r, 0.0),
+		"y": y,
+	}
 
 # Body pose for a jump: legs, arms, torso and a small height offset, in the same bone
 # set as the code-made poses above. Blended in by _jump.

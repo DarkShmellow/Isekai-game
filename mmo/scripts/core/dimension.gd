@@ -21,6 +21,11 @@ func get_spawn_position(_spawn_id := "") -> Vector3:
 func set_distant_tree_lod(_enabled: bool) -> void:
 	pass
 
+# Called by Game after the dimension is in the tree: gives the dimension the persistent
+# Player node (a dungeon passes it to its enemies). Dimensions without enemies ignore it.
+func bind_player(_player: Player) -> void:
+	pass
+
 # Called by GameSettings.apply after the common settings (render scale, MSAA, camera far,
 # sun shadows, fog) are applied. A dimension uses it to sync its own culling.
 func apply_graphics_settings(_settings: Dictionary, _camera: Camera3D) -> void:

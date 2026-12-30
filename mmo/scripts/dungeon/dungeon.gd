@@ -3,12 +3,15 @@ extends Dimension
 # First dungeon dimension: its own scene (scenes/dungeon/dungeon.tscn) and its own
 # environment, fully separate from the island World. When Game enters this scene the
 # whole World scene is removed and freed; nothing from the island runs here.
-# This is a basic PLACEHOLDER hall for now (plain stone floor, walls, ceiling, a few
-# pillars and torches). No monsters, rewards, generation or progression exist here.
+# Placeholder halls only (plain stone floor, walls, ceiling, pillars, torches).
+# Dungeon Update (update 14): TWO rooms (entrance hall + slime hall east of it, joined by
+# an open side) and the first enemies: three blue slimes in the second room. No bosses,
+# rewards, generation or progression exist here.
 # Scene layout (suitable for growth):
 #   Dungeon (this node, Dimension)   - environment + build
 #     Sky/         WorldEnvironment, dim sun, torch lights
 #     Structure/   StaticBody3D rooms built from DungeonLayout.ROOMS (boxes + collision)
+#     Slimes/      the three BlueSlime enemies (DungeonLayout.SLIME_SPAWNS)
 #     Markers/     spawn points (Marker3D "Spawn_<id>"); future rooms add more markers
 # To add a room later: add it to DungeonLayout.ROOMS. To add a spawn: DungeonLayout.SPAWNS.
 
@@ -25,6 +28,9 @@ var structure: StaticBody3D
 var markers_root: Node3D
 var rooms_built := 0
 var torch_lights: Array[OmniLight3D] = []
+var slimes_root: Node3D
+var slimes: Array[BlueSlime] = []	# the three blue slimes (first dungeon enemies)
+var _player: Player = null				# set by Game with bind_player() after the scene loads
 
 func _ready() -> void:
 	dimension_id = DungeonLayout.DUNGEON_ID
@@ -49,6 +55,14 @@ func _build() -> void:
 	for room in DungeonLayout.ROOMS:
 		_build_room(room)
 	_build_spawns()
+	_build_slimes()
+
+# Game calls this after loading the dungeon: the slimes now know who to attack.
+func bind_player(p_player: Player) -> void:
+	_player = p_player
+	for s in slimes:
+		if is_instance_valid(s):
+			s.player = p_player
 
 # ---------- environment (placeholder) ----------
 
@@ -116,9 +130,15 @@ func _build_room(room: Dictionary) -> void:
 		VillageUtil.box(structure, Vector3(1.2, h, 1.2), Vector3(px, h * 0.5, pz), STONE_TRIM, true)
 	var mid_z_a: float = c.y - d * 0.5 + t + 0.15
 	var mid_z_b: float = c.y + d * 0.5 - t - 0.15
-	_add_torch(Vector3(c.x - w * 0.25, 3.0, mid_z_a), 1)
-	_add_torch(Vector3(c.x + w * 0.25, 3.0, mid_z_b), -1)
-	_add_torch(Vector3(c.x + w * 0.5 - t - 0.15, 3.0, c.y), 1, true)
+	# Torches only on walls that exist (an open side between two rooms has no wall).
+	if sides.has("north"):
+		_add_torch(Vector3(c.x - w * 0.25, 3.0, mid_z_a), 1)
+	if sides.has("south"):
+		_add_torch(Vector3(c.x + w * 0.25, 3.0, mid_z_b), -1)
+	if sides.has("east"):
+		_add_torch(Vector3(c.x + w * 0.5 - t - 0.15, 3.0, c.y), 1, true)
+	if sides.has("west"):
+		_add_torch(Vector3(c.x - w * 0.5 + t + 0.15, 3.0, c.y), -1, true)
 	# A cold shaft of pale light from the ceiling in the middle of the hall.
 	VillageUtil.cyl(structure, 2.2, 0.05, Vector3(c.x, 0.035, c.y), Color(0.46, 0.56, 0.85), false, Vector3.ZERO, -1.0, 0.7, 24)
 	rooms_built += 1
@@ -137,6 +157,24 @@ func _add_torch(pos: Vector3, side: int, along_x := false) -> void:
 	l.shadow_enabled = false
 	sky_root.add_child(l)
 	torch_lights.append(l)
+
+# ---------- enemies ----------
+
+func _build_slimes() -> void:
+	slimes_root = Node3D.new()
+	slimes_root.name = "Slimes"
+	add_child(slimes_root)
+	slimes.clear()
+	for i in DungeonLayout.SLIME_SPAWNS.size():
+		var p: Vector3 = DungeonLayout.SLIME_SPAWNS[i]
+		var s := BlueSlime.new()
+		s.name = "Slime_%d" % (i + 1)
+		s.position = p
+		s.set_index(i)
+		slimes_root.add_child(s)
+		slimes.append(s)
+	if _player != null:
+		bind_player(_player)
 
 # ---------- spawn markers ----------
 

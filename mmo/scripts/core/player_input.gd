@@ -6,20 +6,38 @@ extends Node
 
 const STICK_DEADZONE := 0.15	# stick tilt under this value is ignored
 
+const ATTACK_ACTION := "attack"	# M1 basic attack (mouse button 1 on PC, ATTACK button on touch)
+
 var touch: TouchControls
+var blocked := false				# true while the settings menu is open: no game input
 
 var _look := Vector2.ZERO			# look delta in pixels, used once by the camera
 var _zoom := 0.0
 var _jump_latch := false
+var _attack_latch := false			# M1 pressed
 var _interact_latch := false
 var _view_latch := false		# switch third-person / first-person (V key or 3P/1P button)
 var _lock_latch := false		# Shift Lock on / off (C key or LOCK button)
+
+# Make sure the "attack" input action exists: left mouse button (M1) on PC. The touch
+# ATTACK button sends the same latch directly. Tests can use InputEventAction "attack".
+func _ready() -> void:
+	if not InputMap.has_action(ATTACK_ACTION):
+		InputMap.add_action(ATTACK_ACTION)
+	if not InputMap.action_has_event(ATTACK_ACTION, _mouse_left_event()):
+		InputMap.action_add_event(ATTACK_ACTION, _mouse_left_event())
+
+func _mouse_left_event() -> InputEventMouseButton:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	return ev
 
 func bind_touch(controls: TouchControls) -> void:
 	touch = controls
 	controls.visible = true
 	controls.look.connect(_on_touch_look)
 	controls.jump.connect(_on_touch_jump)
+	controls.attack.connect(_on_touch_attack)
 	controls.interact.connect(_on_touch_interact)
 	controls.view_toggled.connect(_on_touch_view)
 	controls.lock_toggled.connect(_on_touch_lock)
@@ -29,6 +47,9 @@ func _on_touch_look(d: Vector2) -> void:
 
 func _on_touch_jump() -> void:
 	_jump_latch = true
+
+func _on_touch_attack() -> void:
+	_attack_latch = true
 
 func _on_touch_interact() -> void:
 	_interact_latch = true
@@ -44,6 +65,7 @@ func reset_pending() -> void:
 	_look = Vector2.ZERO
 	_zoom = 0.0
 	_jump_latch = false
+	_attack_latch = false
 	_interact_latch = false
 	_view_latch = false
 	_lock_latch = false
@@ -53,6 +75,8 @@ func add_look(d: Vector2) -> void:
 	_look += d
 
 func _unhandled_input(event: InputEvent) -> void:
+	if blocked:
+		return
 	if event is InputEventMouseMotion:
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			add_look((event as InputEventMouseMotion).relative)
@@ -62,8 +86,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			_zoom += 1.0
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			_zoom -= 1.0
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			# M1 attack: only while the mouse is captured by the game (the click that
+			# captures a free mouse must not attack).
+			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+				_attack_latch = true
 	elif event.is_action_pressed("jump"):
 		_jump_latch = true
+	elif InputMap.has_action(ATTACK_ACTION) and event.is_action_pressed(ATTACK_ACTION):
+		# Action events (for example from tests or another bound key): a mouse button
+		# still needs the captured mouse, as above.
+		if not (event is InputEventMouseButton) or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			_attack_latch = true
 	elif InputMap.has_action("interact") and event.is_action_pressed("interact"):
 		_interact_latch = true
 	elif event is InputEventKey and event.pressed and not event.echo:
@@ -106,6 +140,11 @@ func consume_jump() -> bool:
 	var j := _jump_latch
 	_jump_latch = false
 	return j
+
+func consume_attack() -> bool:
+	var a := _attack_latch
+	_attack_latch = false
+	return a
 
 func consume_interact() -> bool:
 	var i := _interact_latch

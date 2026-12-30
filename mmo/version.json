@@ -1,9 +1,9 @@
 {
-  "version": 13,
-  "date": "2026-12-29",
-  "commit": "Portal_Travel_Update_001",
-  "note": "Portal Travel, Dungeon Dimension & Client Performance (update 13). The existing portal south of the city now works: USE on it unloads the island world and loads the separate dungeon scene (res://scenes/dungeon/dungeon.tscn), a basic temporary stone hall, at its fixed entrance spawn. The player character and its state are kept. Portal destinations live in one registry (PortalLink): each portal ID maps to one fixed dungeon scene and spawn point. Performance: Low graphics settings and low render distance now really reduce the load (tree, rock, terrain, grass and ground cover culling follow the camera far plane; far terrain collision is off; far NPCs skip obstacle queries and animation; terrain chunk collision is lighter). No monsters, rewards, generation or progression.",
-  "pck": "updates/v13.pck",
-  "pck_sha256": "bf34c7fd9afd049631ebbc0b43a3855f5f7b291ea64ef73e73c3dea6e9c66690",
-  "pck_size": 27525720
+  "version": 14,
+  "date": "2026-12-30",
+  "commit": "Dungeon_Update_001",
+  "note": "Dungeon Update: First Enemies, Player Health & M1 Combat (update 14). The dungeon now has two connected placeholder rooms (entrance hall + slime hall east of it, shared open side). Three blue translucent slimes spawn in the second room: they detect the player in range, jump toward them at a fixed 4.0 m distance (shorter when close, a short hop onto the player when very close), wait 2-3 s after landing, then jump again; a blocked jump line is refused and repeated stuck jumps hold the turn. Player health (max 100) with a clear HP bar and a DEFEATED state at zero health. Small health bars above each slime. Three-hit M1 combo (left mouse / ATTACK touch button): hit 1, hit 2 and hit 3 with their own timings and placeholder animations, 0.4 s follow-up window, 1.5 s forced recovery after hit 3, reset when the window is missed. Hit detection is a small box in front of the player that follows facing and hits each target once. The third hit briefly stuns (0.8 s) and does not launch enemies far. Combat is shared and modular (health, attack data, combo timing, player combat), ready for other enemies and future PvP. No bosses, rewards, generation, healing, respawn or PvP.",
+  "pck": "updates/v14.pck",
+  "pck_sha256": "484fd55b1b22aed7f0a333e5bd6918648a50b35b38188408f1f0dac6d5f945d0",
+  "pck_size": 27560132
 }

@@ -19,6 +19,7 @@ var _traveling := false							# true while a dimension change is running
 @onready var ui: CanvasLayer = $UI
 
 var settings_menu: SettingsMenu				# graphics settings button and panel (top-left)
+var health_bar: PlayerHealthBar				# player health display + DEFEATED message
 
 const INTERACT_RANGE := 2.2		# metres from the middle of a door
 
@@ -43,11 +44,11 @@ func _ready() -> void:
 		or "--touch" in OS.get_cmdline_user_args()
 	if _use_touch:
 		player_input.bind_touch(touch_controls)
-		_hint_base = "Left stick: move    RUN: run    JUMP: jump    USE: use    FAST: hold to travel fast    3P/1P: camera    LOCK: shift lock    Drag: look"
+		_hint_base = "Left stick: move    RUN: run    JUMP: jump    ATTACK: attack    USE: use    FAST: hold to travel fast    3P/1P: camera    LOCK: shift lock    Drag: look"
 	else:
 		touch_controls.visible = false
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		_hint_base = "WASD: move    Shift: run    Space: jump    E: use    X (hold): fast travel    Mouse: look    Esc: free mouse    V: camera    C: shift lock"
+		_hint_base = "WASD: move    Shift: run    Space: jump    M1: attack    E: use    X (hold): fast travel    Mouse: look    Esc: free mouse    V: camera    C: shift lock"
 	hint.text = _hint_base
 	# Graphics settings: button in the top-left corner, panel applies and saves the settings.
 	# While the panel is open, the touch controls ignore input so nothing happens behind it.
@@ -56,6 +57,12 @@ func _ready() -> void:
 	ui.add_child(settings_menu)
 	settings_menu.open_changed.connect(_on_settings_open_changed)
 	settings_menu.setup(world, camera_rig.get_camera(), get_viewport())
+	# Player health display (top-left, under the settings button); it listens to the
+	# persistent Player's CombatHealth, so it stays valid in every dimension.
+	health_bar = PlayerHealthBar.new()
+	health_bar.name = "PlayerHealthBar"
+	ui.add_child(health_bar)
+	health_bar.bind(player)
 	# The island dimension owns its people (VillageLife, CityLife) as children, so when
 	# the world scene is unloaded at a portal transition they are freed with it.
 	_setup_island_life(world)
@@ -131,6 +138,8 @@ func enter_dimension(scene_path: String, spawn_id := "", reason := "") -> bool:
 		_setup_island_life(world)
 	elif node is Dungeon:
 		dungeon = node as Dungeon
+	# The dimension gets the persistent Player (dungeon enemies attack this player).
+	node.bind_player(player)
 	# 3. Put the SAME player at the destination spawn point.
 	_spawn_id = spawn_id
 	_spawn = dimension.get_spawn_position(spawn_id)
@@ -166,7 +175,8 @@ func _physics_process(_delta: float) -> void:
 	_update_target()
 	if _use_touch:
 		touch_controls.interact_active = _target != null
-	if player_input.consume_interact() and _target != null:
+	var want_interact := player_input.consume_interact()
+	if want_interact and _target != null and not player.is_defeated:
 		_target.interact(player)
 
 # Find the nearest usable thing (doors now, more things later) in reach of the player.
@@ -204,6 +214,7 @@ func _mode_suffix() -> String:
 
 func _on_settings_open_changed(is_open: bool) -> void:
 	touch_controls.set_blocked(is_open)
+	player_input.blocked = is_open
 	player_input.reset_pending()
 
 # Collect the usable things again (doors at start, plus villagers when they are ready).

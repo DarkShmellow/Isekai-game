@@ -968,3 +968,85 @@ Backup tag before the work: `Portal_Travel_Update_Backup` (commit 6f046ea = upda
 - Island start-up is still slow (~15-20 s on this VM; terrain colour/heightfield and vegetation build in GDScript).
 - No return portal yet (not requested). Dungeon is a placeholder; no saving, no equipment/progression system exists
   yet (player node and any data on it are preserved).
+
+
+## Dungeon Update: First Enemies, Player Health & M1 Combat (update 14, 30 Dec 2026)
+
+Backup tag before the work: `Dungeon_Update_Backup` (workspace commit db05e4e = update 13 code).
+
+### Built
+- **Dungeon, exactly two rooms**: `DungeonLayout.ROOMS` = `entrance_hall` (centre 0,0, 18 x 24 m) and `slime_hall`
+  (centre 18,0, 18 x 24 m). The entrance hall has no east wall and the slime hall has no west wall, so they share
+  one open 24 m wide passage at x = 9 with one continuous floor (y = 0) and ceiling. `DungeonLayout.rooms_connected`
+  reports the link. Wall torches are only added on sides that have a wall. Still temporary stone placeholder.
+- **Three blue slimes** (`scripts/dungeon/blue_slime.gd`): `BlueSlime` (CharacterBody3D, layer 4, collides with world
+  layer 1). Placeholder look: squashed sphere body (radius 0.55, height 0.95) in blue `Color(0.20, 0.50, 0.98)` with
+  alpha 0.72 (slightly transparent), two small dark eyes, squash/stretch hop animation in code. Spawned from
+  `DungeonLayout.SLIME_SPAWNS` (19,-5), (23,1), (20.5,6) under `Dungeon/Slimes`, exactly three, same type.
+  - Detection: player inside 11 m, height difference under 3 m, and a clear line of sight (ray on world layer 1);
+    walls hide the player. `Dungeon.bind_player(player)` gives them the persistent Player (called by Game).
+  - Cycle: jump toward the player -> land -> wait 2-3 s (`wait_time` 2.0 / 2.5 / 3.0 s per slime) -> jump again.
+    No walking or chasing; it only moves during a jump.
+  - Jump length: `min(distance, 4.0)` m. Far player = fixed 4.0 m; closer player = shorter jump; closer than 2 m
+    = short lower hop straight at the player (`last_jump_distance`). Gravity 18, arc height 1.9 m (full) or
+    0.53-0.85 m (close hop).
+  - Contact attack: landing within 1.25 m of the player (and within 2.2 m height, so landing on top of the player
+    body also counts) calls `player.receive_hit(...)` once with 10 damage. No damage while waiting.
+  - Stuck guard: a jump whose line is blocked by a wall is refused (`last_land_blocked`), and after two jumps that
+    moved under 40 % of the intended distance it holds its turn until the player moves 1.5 m (`stuck_skips`).
+- **Player health & defeat** (`scripts/combat/combat_health.gd`, `CombatHealth`): shared health component
+  (max, current, clamp at 0, dead flag, `apply_damage`, `heal`, `restore`, signals `changed/damaged/healed/died`,
+  `last_attacker`/`last_hit` for future server checks). Player has `max_health = 100`, a `Health` child created on
+  ready, `receive_hit(attack, attacker, hit_pos)`, `is_defeated`, signals `defeated`/`revived`, `revive()`.
+  Defeated: no input, no movement, no jump, no attack, gravity still applies; avatar falls forward (placeholder).
+  UI: `scripts/ui/player_health_bar.gd` (`PlayerHealthBar`, drawn in code): `HP current / max`, bar under the
+  settings button, plus a clear DEFEATED overlay. Added by Game, bound to the persistent Player.
+- **Enemy health bars** (`scripts/ui/enemy_health_bar.gd`, `EnemyHealthBar`): two billboard quads (0.85 x 0.10 m,
+  no textures), dark back + red fill with a left-anchored `QuadMesh.center_offset`; child of the slime at y = 1.55,
+  so always above it and facing the camera; updates at once on `CombatHealth.changed`; hides when defeated.
+- **M1 three-hit combo**: `scripts/combat/combat_combo.gd` (`CombatCombo`, pure RefCounted state machine:
+  IDLE -> ATTACK(1..3) -> RECOVERY -> IDLE, `press()`, `tick(delta)`, `in_window()`, `window_left()`,
+  `anim_active()`, `anim_phase()`, `cancel()`). Attack data in `scripts/combat/combat_attack.gd` (`CombatAttack`):
+  - hit 1 `m1_slash_1`: hit_time 0.08, chain_time 0.18, end_time 0.30, damage 12, reach 1.9, half width 0.70;
+  - hit 2 `m1_slash_2`: hit_time 0.09, chain_time 0.20, end_time 0.32, damage 14, reach 2.0, half width 0.75;
+  - hit 3 `m1_smash_3`: hit_time 0.14, chain_time 0.44, end_time 0.44, damage 20, reach 2.2, half width 0.85,
+    stun 0.8 s, knockback 0.35 m.
+  - `INPUT_WINDOW` 0.4 s after the hit moment; early press is buffered and the next hit starts at chain_time
+    (no dead time). Hits cannot be skipped. Press on hit 3 is refused. Hit 3 leads to `RECOVERY_TIME` 1.5 s where
+    M1 is refused; then IDLE and the next M1 is hit 1. A missed window resets the combo to IDLE (next press = hit 1).
+  - `scripts/player/player_combat.gd` (`PlayerCombat`, child node `Combat` of Player): consumes the attack latch,
+    ticks the combo, runs `CombatAttack.hit_test` on the player's facing yaw at the hit moment, calls
+    `CombatAttack.deliver_hit` for each unique target (dedupe by instance id, cleared per hit).
+  - Input: `PlayerInput` creates the `attack` action (left mouse button) and handles the mouse click only while the
+    mouse is captured; touch button **ATTACK** (`TouchControls.attack_center()`, above RUN, red when held) sends the
+    same latch; `blocked` flag from the settings menu stops attack input too; `InputEventAction "attack"` works.
+    Defeated player drops M1 presses.
+  - Animations (temporary, code-made, no AI asset pipeline): `MazatCharacter` mode `attack` with `attack_kind` 1..3
+    and `attack_phase` 0..1 -> `_attack_pose()` (right slash / left backhand / two-hand overhead smash), blended by
+    `_attack`; `PlayerAvatar` drives it from `PlayerCombat` and adds a defeat fall pose.
+- **Hitbox**: `CombatAttack.hit_test(space, origin, yaw, def, exclude)` builds a small `BoxShape3D` (size
+  `2*half_width x height x reach`) at `origin + forward * reach/2 + up * height/2`, rotated by facing yaw, and runs
+  `PhysicsShapeQueryParameters3D.intersect_shape` with mask layer 2 (hurtbox `Area3D` only). Front-only dot check
+  and unique owner collection. `exclude` is built as a local `Array[RID]` and assigned once (changing `q.exclude`
+  through the property does not write back). Slime hurtbox: Area3D layer 2, sphere radius 0.55 at y 0.5.
+- **Stun**: `BlueSlime.apply_stun(seconds)` sets STUN, cancels a jump (no horizontal speed), stun 0.8 s from hit 3,
+  then recovers to WAIT with the normal wait. Knockback is a decaying velocity for 0.12 s -> about 0.18 m move.
+- **Combat foundation**: `CombatHealth` (health), `CombatAttack` (data + hit test + deliver), `CombatCombo`
+  (timing), `PlayerCombat` (input link), enemies implement `receive_hit` only. Player and enemies share
+  `receive_hit`. No slime references in combo / attack / health / player combat code; a test dummy target proves
+  any node with a hurtbox and `receive_hit` can be hit.
+- **Updater**: `BUILT_VERSION` = 14. Patch `updates/v14.pck` (27,560,132 bytes, sha256
+  `484fd55b1b22aed7f0a333e5bd6918648a50b35b38188408f1f0dac6d5f945d0`), `version.json` -> 14.
+- **Tests**: new `tests/test_combat_dungeon.gd` 145 checks; `tests/test_portal_dungeon.gd` 79;
+  `tests/test_city.gd` 83 (BUILT_VERSION check now 14); `tests/test_foundation.gd` 458. All headless,
+  `--fixed-fps 60`, exit 0. Dungeon game nodes 251 (was 184), frame cost still far below the island.
+
+### Not verified / known limits
+- No GPU, display or phone in this sandbox: blue translucent slime look, squash/stretch, the three attack poses,
+  the enemy health bars, the player health bar, the DEFEATED overlay and torch lighting in the new room were NOT
+  seen on screen. Checked by headless physics/input tests and data checks only. No phone FPS measured. APK not
+  tested on a real phone.
+- Combat numbers (damage, timings, ranges, 60 slime health, 10 contact damage) are placeholder tuning values.
+- Slime collision uses a sphere and collides with the player body, so a slime that jumps into the player can land
+  on the player's head (counted as a contact hit); it has no sliding avoidance. No slime attack wind-up animation.
+- No healing, respawn, weapon, boss, rewards, PvP or saving were added (not requested).

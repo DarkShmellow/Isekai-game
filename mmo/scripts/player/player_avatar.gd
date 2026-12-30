@@ -45,9 +45,24 @@ func _process(delta: float) -> void:
 	if _player == null:
 		return
 	rotation.y = _player.facing_yaw
+	if _player.is_defeated:
+		# Defeat pose (placeholder): fall forward and stay down.
+		rotation.x = move_toward(rotation.x, -1.45, delta * 5.0)
+		if _char != null:
+			_char.mode = "idle"
+			_char.animate(delta, 0.0)
+		return
+	rotation.x = move_toward(rotation.x, 0.0, delta * 7.0)
 	_takeoff_t = maxf(_takeoff_t - delta, 0.0)
 	_land_t = maxf(_land_t - delta, 0.0)
 	if _char == null:
+		return
+	# M1 basic attack animation (three distinct placeholder poses made in code).
+	if _player.combat != null and _player.combat.current_attack_index() > 0:
+		_char.mode = "attack"
+		_char.attack_kind = _player.combat.current_attack_index()
+		_char.attack_phase = _player.combat.current_attack_phase()
+		_char.animate(delta, 0.0)
 		return
 	var s := _player.state
 	if s == &"air":

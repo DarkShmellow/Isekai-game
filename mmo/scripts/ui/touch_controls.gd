@@ -10,6 +10,7 @@ extends Control
 
 signal look(delta: Vector2)
 signal jump
+signal attack
 signal interact
 signal view_toggled
 signal lock_toggled
@@ -27,6 +28,7 @@ var fast_held := false			# temporary FAST testing button is held down
 var _stick_touch := -1
 var _look_touch := -1
 var _jump_touch := -1
+var _attack_touch := -1
 var _run_touch := -1
 var _interact_touch := -1
 var _view_touch := -1
@@ -54,6 +56,11 @@ func jump_center() -> Vector2:
 func run_center() -> Vector2:
 	var r := button_radius()
 	return jump_center() + Vector2(-r * 2.7, -r * 0.55)
+
+# M1 basic attack button: above RUN, clear of the other action buttons on phone screens.
+func attack_center() -> Vector2:
+	var r := button_radius()
+	return run_center() + Vector2(0.0, -r * 2.7)
 
 func interact_center() -> Vector2:
 	var r := button_radius()
@@ -90,6 +97,7 @@ func set_blocked(want: bool) -> void:
 		_stick_touch = -1
 		_look_touch = -1
 		_jump_touch = -1
+		_attack_touch = -1
 		_run_touch = -1
 		_interact_touch = -1
 		_view_touch = -1
@@ -123,7 +131,7 @@ func _input(event: InputEvent) -> void:
 		_drag(MOUSE_ID, mm.position, mm.relative)
 
 func _press(index: int, pos: Vector2) -> void:
-	if _stick_touch == index or _look_touch == index or _jump_touch == index or _run_touch == index \
+	if _stick_touch == index or _look_touch == index or _jump_touch == index or _attack_touch == index or _run_touch == index \
 			or _interact_touch == index or _view_touch == index or _lock_touch == index or _fast_touch == index:
 		return
 	if _stick_touch < 0 and pos.distance_to(stick_home()) <= stick_radius() * 1.5:
@@ -133,6 +141,10 @@ func _press(index: int, pos: Vector2) -> void:
 	elif pos.distance_to(jump_center()) <= button_radius() * 1.25:
 		_jump_touch = index
 		jump.emit()
+		queue_redraw()
+	elif pos.distance_to(attack_center()) <= button_radius() * 1.25:
+		_attack_touch = index
+		attack.emit()
 		queue_redraw()
 	elif pos.distance_to(run_center()) <= button_radius() * 1.25:
 		_run_touch = index
@@ -184,6 +196,9 @@ func _release(index: int) -> void:
 	elif index == _jump_touch:
 		_jump_touch = -1
 		queue_redraw()
+	elif index == _attack_touch:
+		_attack_touch = -1
+		queue_redraw()
 	elif index == _run_touch:
 		_run_touch = -1
 		queue_redraw()
@@ -229,6 +244,13 @@ func _draw() -> void:
 	draw_circle(jc, br, Color(1, 1, 1, (0.18 if _jump_touch < 0 else 0.38) * dim))
 	draw_arc(jc, br, 0.0, TAU, 40, Color(1, 1, 1, 0.65 * dim), 3.0, true)
 	_draw_label(font, "JUMP", jc, 20, dim)
+	# ATTACK button (M1 basic attack), above RUN
+	var ac := attack_center()
+	var attack_col := Color(0.95, 0.42, 0.32, 0.55) if _attack_touch >= 0 else Color(1, 1, 1, 0.18)
+	attack_col.a *= dim
+	draw_circle(ac, br, attack_col)
+	draw_arc(ac, br, 0.0, TAU, 40, Color(1, 1, 1, 0.65 * dim), 3.0, true)
+	_draw_label(font, "ATTACK", ac, 17, dim)
 	# run button
 	var rc := run_center()
 	var run_col := Color(0.35, 0.85, 0.45, 0.55) if run_toggled else Color(1, 1, 1, 0.18)

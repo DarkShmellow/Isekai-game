@@ -15,7 +15,7 @@ const RETRY_SECONDS := 120.0
 # the user can start it. The patch download stops only when no new bytes arrive
 # for STALL_SECONDS (a dead link), never because of a waiting period.
 const STALL_SECONDS := 60.0
-const BUILT_VERSION := 13  # version inside this APK. Bump it for every new full APK.
+const BUILT_VERSION := 14  # version inside this APK. Bump it for every new full APK.
 
 var local_version := BUILT_VERSION
 var busy := false
