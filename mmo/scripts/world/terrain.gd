@@ -931,3 +931,73 @@ func _make_chunk_node(cx: int, cz: int, mesh: Mesh, min_h: float, max_h: float) 
 	chunk.add_child(cs)
 	add_child(chunk)
 	return chunk
+
+# ---------- World Editor: live terrain height editing ----------
+
+# Change the height grid around (x, z) and rebuild the touched terrain chunks (mesh and
+# collision), so the change is visible and walkable in the live world at once.
+#   delta != 0      : raise (+) or lower (-) by delta metres at the centre, with a soft
+#                     falloff to zero at `radius`.
+#   level_to != INF : pull the ground inside `radius` toward height `level_to`.
+# Returns the number of grid points that changed.
+func edit_height(x: float, z: float, delta: float = 0.0, radius: float = 12.0, level_to: float = INF) -> int:
+	if _grid.is_empty() or cells <= 0:
+		return 0
+	var n := cells + 1
+	var r := maxf(radius, cell_size)
+	var ix0 := clampi(int(floor((x - r + half_size) / cell_size)), 0, cells)
+	var ix1 := clampi(int(ceil((x + r + half_size) / cell_size)), 0, cells)
+	var iz0 := clampi(int(floor((z - r + half_size) / cell_size)), 0, cells)
+	var iz1 := clampi(int(ceil((z + r + half_size) / cell_size)), 0, cells)
+	var changed := 0
+	for iz in range(iz0, iz1 + 1):
+		var wz := -half_size + float(iz) * cell_size
+		for ix in range(ix0, ix1 + 1):
+			var wx := -half_size + float(ix) * cell_size
+			var d := Vector2(wx - x, wz - z).length()
+			if d > r:
+				continue
+			var w := 1.0 - smoothstep(0.0, r, d)
+			if w <= 0.001:
+				continue
+			var idx := iz * n + ix
+			var old_h := _grid[idx]
+			var new_h := old_h
+			if level_to != INF:
+				new_h = lerpf(old_h, level_to, w)
+			else:
+				new_h = old_h + delta * w
+			if absf(new_h - old_h) > 0.0001:
+				_grid[idx] = new_h
+				changed += 1
+	if changed > 0:
+		var per := cells / chunk_cells
+		if per > 0:
+			for cz in range(iz0 / chunk_cells, iz1 / chunk_cells + 1):
+				for cx in range(ix0 / chunk_cells, ix1 / chunk_cells + 1):
+					if cx >= 0 and cz >= 0 and cx < per and cz < per:
+						_rebuild_chunk_now(cx, cz)
+		var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+		if cam != null:
+			update_visibility(cam.global_position, cam.far)
+	return changed
+
+# Replace one terrain chunk (mesh + trimesh collision) after its heights changed.
+func _rebuild_chunk_now(cx: int, cz: int) -> void:
+	if chunks.is_empty():
+		return
+	var per := cells / chunk_cells
+	if per <= 0:
+		return
+	var idx := cz * per + cx
+	if idx < 0 or idx >= chunks.size():
+		return
+	var data := _chunk_mesh_data(cx, cz)
+	if data.is_empty():
+		return
+	var old: TerrainChunk = chunks[idx]
+	if old != null and is_instance_valid(old):
+		if old.get_parent() == self:
+			remove_child(old)
+		old.queue_free()
+	chunks[idx] = _make_chunk_node(cx, cz, data["mesh"] as Mesh, float(data["min_h"]), float(data["max_h"]))

@@ -19,6 +19,8 @@ var _traveling := false							# true while a dimension change is running
 @onready var ui: CanvasLayer = $UI
 
 var settings_menu: SettingsMenu				# graphics settings button and panel (top-left)
+var dev_editor: WorldEditor					# in-game World Editor (Developer Mode)
+var dev_hud: DeveloperHud					# always-visible Developer Mode button (authorized account only)
 var health_bar: PlayerHealthBar				# player health display + DEFEATED message
 var complete_label: Label					# "DUNGEON COMPLETE" shown when the boss is defeated
 
@@ -59,6 +61,20 @@ func _ready() -> void:
 	settings_menu.open_changed.connect(_on_settings_open_changed)
 	settings_menu.setup(world, camera_rig.get_camera(), get_viewport())
 	settings_menu.player = player
+	# Developer Mode: the World Editor overlay in the live world, plus the Developer Mode
+	# button on the normal gameplay screen (shown only for the authorized account).
+	# The button is added AFTER the editor so it stays on top and its tap works while the
+	# editor is open (tap again = close the editor and return to normal gameplay).
+	dev_editor = WorldEditor.new()
+	dev_editor.name = "WorldEditor"
+	ui.add_child(dev_editor)
+	dev_editor.setup(world, player, camera_rig.get_camera())
+	dev_editor.active_changed.connect(_on_editor_active_changed)
+	dev_hud = DeveloperHud.new()
+	dev_hud.name = "DeveloperHud"
+	ui.add_child(dev_hud)
+	dev_hud.setup(dev_editor, settings_menu)
+	dev_hud.set_available(world != null)
 	# Player health display (top-left, under the settings button); it listens to the
 	# persistent Player's CombatHealth, so it stays valid in every dimension.
 	health_bar = PlayerHealthBar.new()
@@ -177,6 +193,12 @@ func enter_dimension(scene_path: String, spawn_id := "", reason := "") -> bool:
 	# 4. Apply the saved graphics settings to the new dimension (same settings).
 	if settings_menu != null:
 		settings_menu.bind_dimension(dimension, camera_rig.get_camera(), get_viewport())
+	if dev_editor != null:
+		if dev_editor.active:
+			dev_editor.exit_editor()
+		dev_editor.bind_dimension(dimension, camera_rig.get_camera())
+	if dev_hud != null:
+		dev_hud.set_available(dimension is World)
 	_refresh_interactables()
 	_traveling = false
 	print("DIMENSION_ENTERED ", dimension.dimension_id, " scene=", scene_path, " spawn=", _spawn, " reason=", reason)
@@ -244,9 +266,29 @@ func _mode_suffix() -> String:
 	return ""
 
 func _on_settings_open_changed(is_open: bool) -> void:
+	if is_open and dev_editor != null and dev_editor.active:
+		dev_editor.exit_editor()
 	touch_controls.set_blocked(is_open)
 	player_input.blocked = is_open
 	player_input.reset_pending()
+	if dev_hud != null:
+		dev_hud.set_blocked(is_open)
+
+# Developer Mode / World Editor opened or closed: stop (or restore) normal gameplay
+# input and the player controls, so the editor works on the live world without the
+# character walking or attacking behind the editor UI.
+func _on_editor_active_changed(active: bool) -> void:
+	touch_controls.set_blocked(active)
+	player_input.editor_blocked = active
+	player_input.blocked = active or (settings_menu != null and settings_menu.is_open)
+	player_input.reset_pending()
+	if not _use_touch:
+		var menus_open := active or (settings_menu != null and settings_menu.is_open)
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if menus_open else Input.MOUSE_MODE_CAPTURED
+	if dev_hud != null:
+		dev_hud.queue_redraw()
+	if dev_editor != null:
+		dev_editor.queue_redraw()
 
 # Collect the usable things again (doors at start, plus villagers when they are ready).
 func _refresh_interactables() -> void:
@@ -254,6 +296,8 @@ func _refresh_interactables() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _use_touch:
+		return
+	if dev_editor != null and dev_editor.active:
 		return
 	if settings_menu != null and settings_menu.is_open:
 		return

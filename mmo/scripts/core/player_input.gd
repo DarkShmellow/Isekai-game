@@ -10,6 +10,7 @@ const ATTACK_ACTION := "attack"	# M1 basic attack (mouse button 1 on PC, ATTACK 
 
 var touch: TouchControls
 var blocked := false				# true while the settings menu is open: no game input
+var editor_blocked := false			# true while Developer Mode / World Editor is open: no game input
 
 var _look := Vector2.ZERO			# look delta in pixels, used once by the camera
 var _zoom := 0.0
@@ -115,6 +116,8 @@ func _unhandled_input(event: InputEvent) -> void:
 # The touch stick gives a direction only: even a small tilt near the center walks at
 # the full walk speed, so a phone stick gives no extra speed control.
 func move_vector() -> Vector2:
+	if editor_blocked:
+		return Vector2.ZERO
 	if touch != null and touch.visible and touch.move.length() > STICK_DEADZONE:
 		return touch.move.normalized()
 	var v := Vector2(
@@ -125,6 +128,8 @@ func move_vector() -> Vector2:
 	return v
 
 func run_wanted() -> bool:
+	if editor_blocked:
+		return false
 	if touch != null and touch.visible and touch.run_toggled:
 		return true
 	return Input.is_action_pressed("run")
@@ -132,22 +137,24 @@ func run_wanted() -> bool:
 # Temporary testing helper: true while the mobile FAST button is held (or the X key on PC).
 # Nothing else reads this, so it is easy to remove later.
 func fast_wanted() -> bool:
+	if editor_blocked:
+		return false
 	if touch != null and touch.visible and touch.fast_held:
 		return true
 	return Input.is_key_pressed(KEY_X)
 
 func consume_jump() -> bool:
-	var j := _jump_latch
+	var j := _jump_latch and not editor_blocked
 	_jump_latch = false
 	return j
 
 func consume_attack() -> bool:
-	var a := _attack_latch
+	var a := _attack_latch and not editor_blocked
 	_attack_latch = false
 	return a
 
 func consume_interact() -> bool:
-	var i := _interact_latch
+	var i := _interact_latch and not editor_blocked
 	_interact_latch = false
 	return i
 
