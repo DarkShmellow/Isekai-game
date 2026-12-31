@@ -58,6 +58,7 @@ func _ready() -> void:
 	ui.add_child(settings_menu)
 	settings_menu.open_changed.connect(_on_settings_open_changed)
 	settings_menu.setup(world, camera_rig.get_camera(), get_viewport())
+	settings_menu.player = player
 	# Player health display (top-left, under the settings button); it listens to the
 	# persistent Player's CombatHealth, so it stays valid in every dimension.
 	health_bar = PlayerHealthBar.new()

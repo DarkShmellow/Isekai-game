@@ -2,7 +2,11 @@ class_name SettingsMenu
 extends Control
 # Settings button (top-left corner) and the settings panel.
 # Panel: Graphics quality (Low / Medium / High), Render scale (50..100 %),
-# Render distance (50..600 m) and Distant Tree LOD (ON / OFF), plus Close.
+# Render distance (50..600 m), Distant Tree LOD (ON / OFF), plus two separate export
+# buttons: Export Building (one reusable building template) and Export Entire World
+# (the complete island world). Each opens its own export page with a destination
+# choice, a big export button and a clear result message. The export itself is done by
+# WorldExporter; it saves a zip on the device only (never uploads to GitHub).
 # Drawn in code, like TouchControls. Touch and mouse are both handled by hand, because
 # project.godot does not turn touches into mouse clicks. Changes apply at once and are
 # saved with GameSettings in user://settings.cfg, so they stay after a restart.
@@ -30,6 +34,16 @@ var _sb_panel: StyleBoxFlat
 var _sb_btn: StyleBoxFlat
 var _sb_btn_on: StyleBoxFlat
 var _sb_track: StyleBoxFlat
+# ---- World export page (Export Building / Export Entire World) ----
+var page := "settings"				# "settings" | "export"
+var export_kind := "world"			# "world" | "building"
+var export_dest := "auto"			# destination id from WorldExporter.destination_options()
+var export_dir_override := ""		# test / advanced hook: write into this folder instead
+var exporting := false
+var export_message := ""
+var export_result: Dictionary = {}	# last WorldExporter result (for the UI and tests)
+var export_status_lines: PackedStringArray = PackedStringArray()
+var player: Node3D					# optional: used to find the nearest building (Export Building)
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -90,7 +104,10 @@ func set_open(open: bool) -> void:
 	_pointer = -1
 	_drag = ""
 	_hover_button = ""
+	page = "settings"
 	if not is_open:
+		export_message = ""
+		export_status_lines = PackedStringArray()
 		GameSettings.save_settings(settings, save_path)
 	if window != null and not _touch_device():
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if is_open else Input.MOUSE_MODE_CAPTURED
@@ -137,7 +154,7 @@ func _apply_and_save() -> void:
 
 func panel_rect() -> Rect2:
 	var w := clampf(size.x - 40.0, 340.0, 600.0)
-	var h := clampf(size.y - 40.0, 420.0, 560.0)
+	var h := clampf(size.y - 40.0, 620.0, 720.0)
 	return Rect2((size.x - w) * 0.5, (size.y - h) * 0.5, w, h)
 
 func close_x_rect() -> Rect2:
@@ -167,6 +184,38 @@ func lod_toggle_rect() -> Rect2:
 func close_button_rect() -> Rect2:
 	var p := panel_rect()
 	return Rect2(p.position.x + 18.0, p.end.y - 70.0, p.size.x - 36.0, 54.0)
+
+# Export Building button (left) and Export Entire World button (right), side by side
+# between the Distant Tree LOD row and Close.
+func export_building_rect() -> Rect2:
+	var p := panel_rect()
+	var gap := 10.0
+	var bw := (p.size.x - 36.0 - gap) * 0.5
+	return Rect2(p.position.x + 18.0, p.end.y - 132.0, bw, 50.0)
+
+func export_world_rect() -> Rect2:
+	var p := panel_rect()
+	var gap := 10.0
+	var bw := (p.size.x - 36.0 - gap) * 0.5
+	return Rect2(p.position.x + 18.0 + bw + gap, p.end.y - 132.0, bw, 50.0)
+
+# ---- export page layout ----
+func export_dest_options() -> Array:
+	return WorldExporter.destination_options()
+
+func export_dest_rect(index: int) -> Rect2:
+	var p := panel_rect()
+	return Rect2(p.position.x + 18.0, p.position.y + 104.0 + float(index) * 70.0, p.size.x - 36.0, 62.0)
+
+func export_action_rect() -> Rect2:
+	var p := panel_rect()
+	var n := export_dest_options().size()
+	return Rect2(p.position.x + 18.0, p.position.y + 104.0 + float(n) * 70.0 + 12.0, p.size.x - 36.0, 64.0)
+
+func export_status_rect() -> Rect2:
+	var a := export_action_rect()
+	var c := close_button_rect()
+	return Rect2(a.position.x, a.end.y + 12.0, a.size.x, maxf(40.0, c.position.y - a.end.y - 20.0))
 
 # ---------- input: touch and mouse handled the same way ----------
 
@@ -218,7 +267,22 @@ func _pointer_down(index: int, pos: Vector2) -> void:
 		return
 	# Open: the panel takes every touch, so the joystick and camera never react behind it.
 	_last_handled = true
-	if close_x_rect().has_point(pos) or close_button_rect().has_point(pos):
+	if close_x_rect().has_point(pos):
+		set_open(false)
+		return
+	if page == "export":
+		# On the export page the bottom button is Back (returns to the settings page).
+		if close_button_rect().has_point(pos):
+			page = "settings"
+			export_result = {}
+			export_message = ""
+			export_status_lines = PackedStringArray()
+			_hover_button = ""
+			queue_redraw()
+			return
+		_export_pointer_down(pos)
+		return
+	if close_button_rect().has_point(pos):
 		set_open(false)
 		return
 	for i in 3:
@@ -237,6 +301,27 @@ func _pointer_down(index: int, pos: Vector2) -> void:
 		return
 	if lod_toggle_rect().has_point(pos):
 		set_distant_tree_lod(not bool(settings.get("distant_tree_lod", true)))
+		return
+	if export_building_rect().has_point(pos):
+		_open_export("building")
+		return
+	if export_world_rect().has_point(pos):
+		_open_export("world")
+		return
+
+func _export_pointer_down(pos: Vector2) -> void:
+	if exporting:
+		return
+	var opts := export_dest_options()
+	for i in opts.size():
+		if export_dest_rect(i).has_point(pos):
+			export_dest = str((opts[i] as Dictionary)["id"])
+			export_status_lines = PackedStringArray()
+			export_message = ""
+			queue_redraw()
+			return
+	if export_action_rect().has_point(pos):
+		_start_export()
 		return
 
 func _pointer_move(pos: Vector2) -> void:
@@ -286,8 +371,20 @@ func _update_hover(_old: String, pos: Vector2) -> void:
 			h = "close"
 		elif close_button_rect().has_point(pos):
 			h = "close_btn"
+		elif page == "export":
+			var opts := export_dest_options()
+			if export_action_rect().has_point(pos):
+				h = "export_go"
+			else:
+				for i in opts.size():
+					if export_dest_rect(i).has_point(pos):
+						h = "dest%d" % i
 		elif lod_toggle_rect().has_point(pos):
 			h = "lod"
+		elif export_building_rect().has_point(pos):
+			h = "exp_building"
+		elif export_world_rect().has_point(pos):
+			h = "exp_world"
 		else:
 			for i in 3:
 				if quality_rect(i).has_point(pos):
@@ -315,6 +412,9 @@ func _draw() -> void:
 	var p := panel_rect()
 	draw_style_box(_sb_panel, p)
 	var left := p.position.x + 18.0
+	if page == "export":
+		_draw_export_page(font, p, left)
+		return
 	# Title and X close button.
 	_draw_left(font, "Settings", Vector2(left, p.position.y + 44.0), 28, Color(1.0, 0.94, 0.78))
 	var cx := close_x_rect()
@@ -350,10 +450,176 @@ func _draw() -> void:
 	draw_style_box(_sb_btn_on if tree_lod_on or lod_hover else _sb_btn, lod_r)
 	_draw_center(font, "ON" if tree_lod_on else "OFF", lod_r, 23,
 		Color(0.12, 0.09, 0.05) if tree_lod_on else Color(1, 1, 1, 0.94))
+	# Export section: two separate buttons (Export Building / Export Entire World).
+	var div_y := p.end.y - 154.0
+	draw_line(Vector2(left, div_y), Vector2(p.end.x - 18.0, div_y), Color(1, 1, 1, 0.2), 1.0)
+	_draw_left(font, "WORLD EXPORT", Vector2(left, div_y + 24.0), 17, Color(0.95, 0.82, 0.52))
+	var eb := export_building_rect()
+	var ew := export_world_rect()
+	draw_style_box(_sb_btn_on if _hover_button == "exp_building" else _sb_btn, eb)
+	_draw_center(font, "Export Building", eb, 18, Color(0.12, 0.09, 0.05) if _hover_button == "exp_building" else Color(1, 1, 1, 0.94))
+	draw_style_box(_sb_btn_on if _hover_button == "exp_world" else _sb_btn, ew)
+	_draw_center(font, "Export Entire World", ew, 18, Color(0.12, 0.09, 0.05) if _hover_button == "exp_world" else Color(1, 1, 1, 0.94))
 	# Close button at the bottom.
 	var cb := close_button_rect()
 	draw_style_box(_sb_btn_on if _hover_button == "close_btn" else _sb_btn, cb)
 	_draw_center(font, "Close", cb, 22, Color(1, 1, 1, 0.96))
+
+# ---------- export page (Export Building / Export Entire World) ----------
+
+func _open_export(kind: String) -> void:
+	export_kind = kind
+	page = "export"
+	export_dest = "auto"
+	export_result = {}
+	export_message = ""
+	export_status_lines = PackedStringArray()
+	_pointer = -1
+	_drag = ""
+	_hover_button = ""
+	queue_redraw()
+
+func _start_export() -> void:
+	if exporting:
+		return
+	exporting = true
+	export_result = {}
+	export_message = ""
+	export_status_lines = PackedStringArray(["Exporting... please wait."])
+	queue_redraw()
+	# Let the frame draw the "Exporting..." text before the work starts.
+	var tree := get_tree()
+	if tree != null:
+		await tree.process_frame
+		await tree.process_frame
+	var opts: Dictionary = {}
+	if export_dir_override != "":
+		opts["custom_dir"] = export_dir_override
+	var res: Dictionary = {}
+	var w: World = world as World if world is World else null
+	if export_kind == "world":
+		res = WorldExporter.export_entire_world(w, export_dest, opts)
+	else:
+		var pos := Vector3.ZERO
+		if player != null and is_instance_valid(player):
+			pos = player.global_position
+		elif camera != null:
+			pos = camera.global_position
+		var b: Node3D = WorldExporter.nearest_building(w, pos)
+		if b == null:
+			res = {"ok": false, "kind": "building", "error": "Export FAILED: no building was found near the player."}
+		else:
+			res = WorldExporter.export_building(w, b, export_dest, opts)
+	export_result = res
+	exporting = false
+	export_status_lines = _result_lines(res)
+	export_message = "\n".join(export_status_lines)
+	queue_redraw()
+
+static func _mb(n: int) -> String:
+	return "%.2f MB" % (float(n) / 1048576.0)
+
+func _result_lines(res: Dictionary) -> PackedStringArray:
+	var lines := PackedStringArray()
+	if not bool(res.get("ok", false)):
+		lines.append("EXPORT FAILED")
+		lines.append(str(res.get("error", "Unknown error.")))
+		return lines
+	var kind := str(res.get("kind", "world"))
+	if kind == "world":
+		lines.append("EXPORT COMPLETE - Entire world saved")
+		var c: Dictionary = res.get("counts", {})
+		lines.append("Trees: %d   Rocks: %d   Buildings: %d   Props: %d" % [int(c.get("trees", 0)), int(c.get("rocks", 0)), int(c.get("city_buildings", 0)) + int(c.get("village_buildings", 0)), int(c.get("city_instanced_props", 0)) + int(c.get("village_props", 0))])
+		lines.append("Furniture: %d   NPCs: %d   Templates: %d" % [int(c.get("furniture", 0)), int(c.get("npcs", 0)), int(c.get("templates", 0))])
+	else:
+		lines.append("EXPORT COMPLETE - Building template saved")
+		var c2: Dictionary = res.get("counts", {})
+		lines.append("Building: %s (%s)" % [str(c2.get("template_id", "")), str(c2.get("kind", ""))])
+	lines.append("File: %s  (%s, %d files)" % [str(res.get("zip_name", "")), _mb(int(res.get("zip_size", 0))), int(res.get("file_count", 0))])
+	lines.append("Saved to: %s" % str(res.get("display_path", "")))
+	lines.append("Kept in app folder: %s" % str(res.get("private_zip", "")))
+	for w in res.get("warnings", []):
+		lines.append("Note: " + str(w))
+	lines.append("Saved on this device only. Nothing was uploaded to GitHub. Upload the zip yourself.")
+	lines.append("Your live world was not changed.")
+	return lines
+
+func _draw_export_page(font: Font, p: Rect2, left: float) -> void:
+	var title := "Export Entire World" if export_kind == "world" else "Export Building"
+	_draw_left(font, title, Vector2(left, p.position.y + 46.0), 27, Color(1.0, 0.94, 0.78))
+	var cx := close_x_rect()
+	draw_style_box(_sb_btn_on if _hover_button == "close" else _sb_btn, cx)
+	_draw_center(font, "X", cx, 24, Color(1, 1, 1, 0.96))
+	var sub := "Saves the complete island world (terrain, plants, rocks, buildings, furniture, NPCs) as a zip."
+	if export_kind == "building":
+		sub = "Saves the nearest building to the player as one reusable template scene and data."
+	_draw_left(font, sub, Vector2(left, p.position.y + 76.0), 13, Color(1, 1, 1, 0.68))
+	var opts := export_dest_options()
+	var sel := -1
+	for i in opts.size():
+		var o: Dictionary = opts[i]
+		var on := str(o["id"]) == export_dest
+		if on:
+			sel = i
+		var r := export_dest_rect(i)
+		var hov := _hover_button == "dest%d" % i
+		draw_style_box(_sb_btn_on if on or hov else _sb_btn, r)
+		var c1 := Color(0.12, 0.09, 0.05) if on else Color(1, 1, 1, 0.95)
+		var c2 := Color(0.16, 0.12, 0.07, 0.9) if on else Color(1, 1, 1, 0.66)
+		_draw_left(font, ("(*) " if on else "") + str(o["name"]), Vector2(r.position.x + 12.0, r.position.y + 24.0), 17, c1)
+		var disp := str(o.get("display", o.get("dir", "")))
+		if export_dir_override != "":
+			disp = export_dir_override
+		_draw_left(font, _shorten(font, disp, r.size.x - 24.0, 12), Vector2(r.position.x + 12.0, r.position.y + 42.0), 12, c2)
+		_draw_left(font, _shorten(font, str(o.get("note", "")), r.size.x - 24.0, 11), Vector2(r.position.x + 12.0, r.position.y + 56.0), 11, c2)
+	# If nothing was chosen yet, show which folder is used automatically.
+	if sel < 0:
+		_draw_left(font, "Destination: automatic (first writable folder). Tap a folder above to choose it.", Vector2(left, export_dest_rect(opts.size() - 1).end.y + 14.0), 11, Color(1, 1, 1, 0.6))
+	var ar := export_action_rect()
+	var ah := _hover_button == "export_go"
+	draw_style_box(_sb_btn_on if ah and not exporting else _sb_btn, ar)
+	var atxt := "Exporting..." if exporting else ("EXPORT ENTIRE WORLD" if export_kind == "world" else "EXPORT BUILDING")
+	_draw_center(font, atxt, ar, 21, Color(0.12, 0.09, 0.05) if ah and not exporting else Color(1, 1, 1, 0.95))
+	# Result / status text (wrapped).
+	var sr := export_status_rect()
+	var y := sr.position.y + 16.0
+	for raw in export_status_lines:
+		for ln in _wrap_text(font, str(raw), sr.size.x, 13):
+			if y > sr.end.y:
+				break
+			var is_head := str(raw).begins_with("EXPORT COMPLETE") or str(raw).begins_with("EXPORT FAILED")
+			var colr := Color(0.72, 1.0, 0.72) if str(raw).begins_with("EXPORT COMPLETE") else (Color(1.0, 0.62, 0.55) if str(raw).begins_with("EXPORT FAILED") else Color(1, 1, 1, 0.86))
+			_draw_left(font, ln, Vector2(sr.position.x, y), 15 if is_head else 13, colr if is_head else colr)
+			y += 19.0 if is_head else 17.0
+	var cb := close_button_rect()
+	draw_style_box(_sb_btn_on if _hover_button == "close_btn" else _sb_btn, cb)
+	_draw_center(font, "Back", cb, 22, Color(1, 1, 1, 0.96))
+
+func _shorten(font: Font, text: String, max_w: float, font_size: int) -> String:
+	if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= max_w:
+		return text
+	var t := text
+	while t.length() > 4 and font.get_string_size(t + "...", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > max_w:
+		t = t.substr(0, t.length() - 2)
+	return t + "..."
+
+func _wrap_text(font: Font, text: String, max_w: float, font_size: int) -> PackedStringArray:
+	var out := PackedStringArray()
+	for para in text.split("\n"):
+		if para == "":
+			out.append("")
+			continue
+		var line := ""
+		for word in para.split(" "):
+			var test := word if line == "" else line + " " + word
+			if font.get_string_size(test, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= max_w or line == "":
+				line = test
+			else:
+				out.append(line)
+				line = str(word)
+		if line != "":
+			out.append(line)
+	return out
 
 func _draw_slider(track: Rect2, value: float, vmin: float, vmax: float) -> void:
 	draw_style_box(_sb_track, track)

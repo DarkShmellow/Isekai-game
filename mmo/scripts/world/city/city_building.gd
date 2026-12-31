@@ -23,18 +23,19 @@ const STONE_DARK := Color(0.40, 0.39, 0.38)
 const GLASS := Color(0.55, 0.74, 0.86)
 const GOLD := Color(0.82, 0.66, 0.30)
 
-var building_id := ""
-var district := ""
-var display_name := ""
-var width := 8.0
-var depth := 6.5
-var floors := 1
-var style := 0
-var wall_color := Color(0.93, 0.88, 0.78)
-var roof_color := Color(0.45, 0.28, 0.22)
-var with_chimney := false
-var has_interior := true
-var roof_pitch := 0.82		# roof rise per metre of half span
+# Exported, so a saved building template (World Export) keeps its configuration.
+@export var building_id := ""
+@export var district := ""
+@export var display_name := ""
+@export var width := 8.0
+@export var depth := 6.5
+@export var floors := 1
+@export var style := 0
+@export var wall_color := Color(0.93, 0.88, 0.78)
+@export var roof_color := Color(0.45, 0.28, 0.22)
+@export var with_chimney := false
+@export var has_interior := true
+@export var roof_pitch := 0.82		# roof rise per metre of half span
 
 var wall_height := 3.2
 var roof_height := 2.6
