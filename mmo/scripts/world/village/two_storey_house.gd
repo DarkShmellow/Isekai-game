@@ -99,6 +99,10 @@ func _ready() -> void:
 	_build_doors()
 	_build_furniture()
 	_add_interior_lights()
+	if has_meta("editor_overrides"):
+		var ov = get_meta("editor_overrides")
+		if ov is Dictionary and not (ov as Dictionary).is_empty():
+			EditorProps.apply_overrides(self, ov)
 
 func _configure() -> void:
 	hw = width * 0.5
@@ -352,6 +356,7 @@ func _build_doors() -> void:
 	back_door = _make_door("BackDoor", Vector3((back_door_width - 0.04) * 0.5, 0.0, -depth * 0.5 - 0.02), back_door_width - 0.04, back_door_height - 0.02, 180.0, 100.0)
 	# bathroom door hinge on the right edge, opens inward along the bathroom's right wall
 	bath_door = _make_door("BathDoor", Vector3(bath_door_x + (BATH_DOOR_W - 0.04) * 0.5, 0.0, bath_z + 0.02), BATH_DOOR_W - 0.04, BATH_DOOR_H - 0.04, 180.0, -100.0)
+	# Player interaction swings every door away from the player (see VillageDoor.swing_sign_for).
 
 # ---------- furniture (every item is its own reusable pivot under "Furniture") ----------
 

@@ -28,8 +28,8 @@ const MOUSE_ID := 100000
 const TERRAIN_RADIUS := 12.0
 const TERRAIN_AMOUNT := 2.0
 
-const TAB_ORDER: Array[String] = ["BUILD", "PROPS", "FURN", "VEG", "LAND"]
-const TAB_LABELS := {"BUILD": "BUILD", "PROPS": "PROPS", "FURN": "FURN", "VEG": "PLANTS", "LAND": "TERRAIN"}
+const TAB_ORDER: Array[String] = ["BUILD", "PROPS", "FURN", "VEG", "LAND", "SHAPE"]
+const TAB_LABELS := {"BUILD": "BUILD", "PROPS": "PROPS", "FURN": "FURN", "VEG": "PLANTS", "SHAPE": "SHAPES", "LAND": "TERRAIN"}
 const PALETTE := {
 	"BUILD": [
 		{"id": "bld_house", "label": "House", "type": "building", "style": 0},
@@ -46,6 +46,7 @@ const PALETTE := {
 		{"id": "prop_well", "label": "Well", "type": "prop", "scene": "res://scenes/village/well.tscn"},
 		{"id": "prop_fence", "label": "Fence", "type": "prop", "scene": "res://scenes/village/fence.tscn"},
 		{"id": "prop_stall", "label": "Market Stall", "type": "prop", "scene": "res://scenes/village/market_stall.tscn"},
+		{"id": "prop_door", "label": "Door", "type": "door", "scene": "res://scenes/village/door.tscn"},
 	],
 	"FURN": [
 		{"id": "furn_table", "label": "Table", "type": "furniture", "kind": "table"},
@@ -66,6 +67,14 @@ const PALETTE := {
 		{"id": "veg_boulder", "label": "Boulder", "type": "rock", "model": 0},
 		{"id": "veg_stone", "label": "Flat Stone", "type": "rock", "model": 3},
 	],
+	"SHAPE": [
+		{"id": "shape_cube", "label": "Cube", "type": "shape", "shape": "cube"},
+		{"id": "shape_sphere", "label": "Sphere", "type": "shape", "shape": "sphere"},
+		{"id": "shape_cylinder", "label": "Cylinder", "type": "shape", "shape": "cylinder"},
+		{"id": "shape_cone", "label": "Cone", "type": "shape", "shape": "cone"},
+		{"id": "shape_capsule", "label": "Capsule", "type": "shape", "shape": "capsule"},
+		{"id": "shape_prism", "label": "Pyramid", "type": "shape", "shape": "prism"},
+	],
 	"LAND": [
 		{"id": "land_raise", "label": "Raise", "type": "land", "land": "raise"},
 		{"id": "land_lower", "label": "Lower", "type": "land", "land": "lower"},
@@ -82,6 +91,7 @@ const ACTION_LABELS := {
 	"select": "SELECT", "move": "MOVE", "rot_minus": "ROT -15", "rot_plus": "ROT +15",
 	"size_minus": "SIZE -", "size_plus": "SIZE +", "color": "COLOR", "delete": "DELETE",
 	"part_back": "BACK TO BUILDING",
+	"edit_object": "EDIT...",
 }
 
 var world: World
@@ -101,6 +111,13 @@ var editor_root: Node3D				# node under World that holds everything placed by th
 var placed: Array[Node3D] = []
 var counter := 0
 var status_message := ""
+var library: EditorObjectLibrary		# editable templates of every buildable object (saved in user://)
+var object_panel: EditorObjectPanel		# dedicated object editing interface (update 18)
+var _panel_mode := ""					# "template" or "object"
+var _editing_object: Node3D				# placed object being edited live by the panel
+var _editing_backup: Dictionary = {}	# config snapshot for Cancel
+var _editing_building_spec: Dictionary = {}
+var _editing_original: Dictionary = {}
 
 var _pointer := -1
 var _last_handled := false
@@ -117,6 +134,15 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
 	_build_styles()
+	object_panel = EditorObjectPanel.new()
+	object_panel.name = "ObjectEditorPanel"
+	add_child(object_panel)
+	object_panel.value_changed.connect(_on_panel_value_changed)
+	object_panel.applied.connect(_on_panel_applied)
+	object_panel.cancelled.connect(_on_panel_cancelled)
+	object_panel.reset_requested.connect(_on_panel_reset)
+	object_panel.duplicate_requested.connect(_on_panel_duplicate)
+	object_panel.delete_requested.connect(_on_panel_delete)
 
 func _build_styles() -> void:
 	if _sb_panel != null:
@@ -147,6 +173,7 @@ func _build_styles() -> void:
 # Connect the editor to the game world, the player and the camera.
 func setup(p_world: World, p_player: Node3D, p_camera: Camera3D) -> void:
 	_build_styles()
+	_ensure_library()
 	world = p_world
 	player = p_player
 	camera = p_camera
@@ -194,6 +221,9 @@ func enter_editor() -> bool:
 func exit_editor() -> void:
 	if not active:
 		return
+	if object_panel != null and object_panel.active:
+		object_panel.close()
+		_editing_object = null
 	active = false
 	visible = false
 	pointer_reset()
@@ -337,6 +367,19 @@ func component_back() -> void:
 
 # ---------- placing: buildings, props, furniture, plants, rocks, terrain ----------
 
+func _ensure_library() -> void:
+	if library != null:
+		return
+	library = EditorObjectLibrary.new()
+	for key in TAB_ORDER:
+		for it in PALETTE[key]:
+			var d: Dictionary = it
+			if str(d.get("type", "")) == "land":
+				continue
+			var did := str(d["id"])
+			library.register_default(did, EditorProps.default_config(d))
+	library.load_saved()
+
 func palette_items(tab_name: String) -> Array:
 	return PALETTE.get(tab_name, [])
 
@@ -349,25 +392,77 @@ func item_info(item_id: String) -> Dictionary:
 
 # Place the item of the current palette button at a world position (ground height is
 # applied). Returns the new node, or null for terrain tools / unknown items.
+func item_config(item_id: String) -> Dictionary:
+	_ensure_library()
+	var cfg := library.get_config(item_id) if library != null else {}
+	if cfg.is_empty():
+		var info := item_info(item_id)
+		if not info.is_empty():
+			cfg = EditorProps.default_config(info)
+	cfg["def_id"] = item_id
+	return cfg
+
 func place_item(item_id: String, pos: Vector3) -> Node3D:
 	var info := item_info(item_id)
 	if info.is_empty():
 		return null
 	var gpos := Vector3(pos.x, _ground_y(pos.x, pos.z), pos.z)
+	var cfg := item_config(item_id)
 	match str(info.get("type", "")):
 		"building":
-			return place_building(int(info["style"]), gpos)
+			return place_building(int(info["style"]), gpos, cfg)
 		"prop":
-			return place_prop(str(info["scene"]), gpos)
+			return place_prop(str(info["scene"]), gpos, cfg)
+		"door":
+			return place_prop(str(info["scene"]), gpos, cfg)
 		"furniture":
-			return place_furniture(str(info["kind"]), gpos)
+			return place_furniture(str(info["kind"]), gpos, cfg)
 		"tree":
-			return place_tree(int(info["variant"]), gpos)
+			return place_tree(int(info["variant"]), gpos, -1, cfg)
 		"rock":
-			return place_rock(int(info["model"]), gpos)
+			return place_rock(int(info["model"]), gpos, cfg)
+		"shape":
+			return place_shape(cfg, gpos)
 		"land":
 			terrain_tool(str(info["land"]), gpos)
 	return null
+
+# Spawn a new custom shape (cube, sphere, cylinder, cone, capsule, pyramid).
+func place_shape(cfg: Dictionary, pos: Vector3) -> Node3D:
+	var runtime := EditorProps.copy_config(cfg)
+	runtime["kind"] = "shape"
+	var gpos := Vector3(pos.x, _ground_y(pos.x, pos.z), pos.z)
+	var off_y := 0.0
+	if runtime.has("position"):
+		off_y = EditorProps.to_v3(runtime["position"], Vector3.ZERO).y
+	runtime["position"] = [gpos.x, gpos.y + off_y, gpos.z]
+	var body := EditorProps.build_shape(runtime)
+	_ensure_editor_root().add_child(body)
+	# Godot gives a fresh node an auto name until it is inside the tree: set the
+	# configured name now (a duplicate sibling name gets a number from Godot).
+	var want := str(runtime.get("name", "")).validate_node_name()
+	if want != "":
+		body.name = want
+		body.set_meta("editor_custom", runtime.duplicate(true))
+	placed.append(body)
+	return body
+
+# Spawn any saved custom object configuration at a world position (re-spawn helper).
+func spawn_saved_object(cfg: Dictionary, pos: Vector3) -> Node3D:
+	var did := str(cfg.get("def_id", ""))
+	var info := item_info(did)
+	if info.is_empty():
+		if str(cfg.get("kind", "")) == "shape":
+			return place_shape(cfg, pos)
+		return null
+	var tmp := EditorObjectLibrary.new()
+	tmp.register_default(did, cfg)
+	tmp.set_config(did, cfg)
+	var keep := library
+	library = tmp
+	var n := place_item(did, pos)
+	library = keep
+	return n
 
 func _building_label(style: int) -> String:
 	for key in PALETTE["BUILD"]:
@@ -376,27 +471,46 @@ func _building_label(style: int) -> String:
 	return "Building"
 
 # Add a new reusable CityBuilding (same class the city uses) to the live world.
-func place_building(style: int, pos: Vector3) -> CityBuilding:
+func place_building(style: int, pos: Vector3, cfg: Dictionary = {}) -> CityBuilding:
 	counter += 1
 	var gpos := Vector3(pos.x, _ground_y(pos.x, pos.z), pos.z)
 	var label := _building_label(style)
-	var spec := {
-		"id": "editor_building_%d" % counter, "district": "editor", "name": label,
-		"width": 8.0, "depth": 6.5, "floors": 1, "style": style,
-		"wall": counter % CityLayout.WALL_COLORS.size(), "roof": counter % CityLayout.ROOF_COLORS.size(),
-		"chimney": style == 0 or style == 3, "interior": true,
-	}
+	var spec: Dictionary
+	if cfg.has("building") and cfg["building"] is Dictionary:
+		spec = (cfg["building"] as Dictionary).duplicate(true)
+		spec["style"] = int(spec.get("style", style))
+	else:
+		spec = {
+			"id": "editor_building_%d" % counter, "district": "editor", "name": label,
+			"width": 8.0, "depth": 6.5, "floors": 1, "style": style,
+			"wall": counter % CityLayout.WALL_COLORS.size(), "roof": counter % CityLayout.ROOF_COLORS.size(),
+			"chimney": style == 0 or style == 3, "interior": true,
+		}
+	if str(spec.get("id", "")) == "":
+		spec["id"] = "editor_building_%d" % counter
+	if str(spec.get("name", "")) == "":
+		spec["name"] = label
 	var b := CityBuilding.new()
 	b.configure(spec)
-	b.name = "EditorBuilding_%s_%d" % [label, counter]
-	b.position = gpos
-	b.set_meta("editor_spec", spec.duplicate(true))
+	if cfg.is_empty():
+		b.name = "EditorBuilding_%s_%d" % [label, counter]
+		b.position = gpos
+		b.set_meta("editor_spec", spec.duplicate(true))
+	else:
+		var runtime := EditorProps.copy_config(cfg)
+		runtime["kind"] = "building"
+		runtime["building"] = spec.duplicate(true)
+		var off := EditorProps.to_v3(runtime.get("position", [0, 0, 0]), Vector3.ZERO)
+		runtime["position"] = [gpos.x + off.x, gpos.y + off.y, gpos.z + off.z]
+		EditorProps.apply_config_to_node(b, runtime, true)
+		b.set_meta("editor_spec", spec.duplicate(true))
+		b.set_meta("editor_custom", runtime.duplicate(true))
 	_ensure_editor_root().add_child(b)
 	b.add_to_group("editor_object")
 	placed.append(b)
 	return b
 
-func place_prop(scene_path: String, pos: Vector3) -> Node3D:
+func place_prop(scene_path: String, pos: Vector3, cfg: Dictionary = {}) -> Node3D:
 	var ps := load(scene_path) as PackedScene
 	if ps == null:
 		return null
@@ -404,16 +518,27 @@ func place_prop(scene_path: String, pos: Vector3) -> Node3D:
 	var n := ps.instantiate() as Node3D
 	if n == null:
 		return null
-	n.name = "EditorProp_%d" % counter
-	n.position = Vector3(pos.x, _ground_y(pos.x, pos.z), pos.z)
+	if cfg.is_empty():
+		n.name = "EditorProp_%d" % counter
+		n.position = Vector3(pos.x, _ground_y(pos.x, pos.z), pos.z)
+	else:
+		var runtime := EditorProps.copy_config(cfg)
+		var gpos := Vector3(pos.x, _ground_y(pos.x, pos.z), pos.z)
+		var off := EditorProps.to_v3(runtime.get("position", [0, 0, 0]), Vector3.ZERO)
+		runtime["position"] = [gpos.x + off.x, gpos.y + off.y, gpos.z + off.z]
+		EditorProps.apply_config_to_node(n, runtime, true)
 	_ensure_editor_root().add_child(n)
+	if not cfg.is_empty() and n is VillageDoor:
+		# Door leaf meshes exist only after the node enters the tree: apply the config again.
+		EditorProps.apply_config_to_node(n, EditorProps.copy_config(cfg), true)
+		n.position = Vector3(pos.x + EditorProps.to_v3(cfg.get("position", [0, 0, 0]), Vector3.ZERO).x, _ground_y(pos.x, pos.z) + EditorProps.to_v3(cfg.get("position", [0, 0, 0]), Vector3.ZERO).y, pos.z + EditorProps.to_v3(cfg.get("position", [0, 0, 0]), Vector3.ZERO).z)
 	n.add_to_group("editor_object")
 	placed.append(n)
 	return n
 
 # Furniture made with the shared VillageFurniture builders, inside a StaticBody3D so
 # its colliders work.
-func place_furniture(kind: String, pos: Vector3) -> Node3D:
+func place_furniture(kind: String, pos: Vector3, cfg: Dictionary = {}) -> Node3D:
 	counter += 1
 	var root := StaticBody3D.new()
 	root.name = "EditorFurniture_%s_%d" % [kind.capitalize(), counter]
@@ -447,11 +572,18 @@ func place_furniture(kind: String, pos: Vector3) -> Node3D:
 	if not ok:
 		root.queue_free()
 		return null
+	if not cfg.is_empty():
+		var runtime := EditorProps.copy_config(cfg)
+		runtime["kind"] = "furniture"
+		var gpos := Vector3(pos.x, _ground_y(pos.x, pos.z) + y_off, pos.z)
+		var off := EditorProps.to_v3(runtime.get("position", [0, 0, 0]), Vector3.ZERO)
+		runtime["position"] = [gpos.x + off.x, gpos.y + off.y, gpos.z + off.z]
+		EditorProps.apply_config_to_node(root, runtime, true)
 	root.add_to_group("editor_object")
 	placed.append(root)
 	return root
 
-func place_tree(variant: int, pos: Vector3, model_index: int = -1) -> TreeObject:
+func place_tree(variant: int, pos: Vector3, model_index: int = -1, cfg: Dictionary = {}) -> TreeObject:
 	var ps := load("res://scenes/vegetation/tree.tscn") as PackedScene
 	if ps == null:
 		return null
@@ -459,8 +591,12 @@ func place_tree(variant: int, pos: Vector3, model_index: int = -1) -> TreeObject
 	var tree := ps.instantiate() as TreeObject
 	if tree == null:
 		return null
+	var runtime := EditorProps.copy_config(cfg) if not cfg.is_empty() else {}
+	var use_variant := variant
+	if not runtime.is_empty():
+		use_variant = int(runtime.get("variant", variant))
 	tree.name = "EditorTree_%d" % counter
-	tree.variant = clampi(variant, 0, 2)
+	tree.variant = clampi(use_variant, 0, 2)
 	var mi := model_index
 	if mi < 0:
 		mi = tree.variant * 5 + (counter % 5)
@@ -469,12 +605,17 @@ func place_tree(variant: int, pos: Vector3, model_index: int = -1) -> TreeObject
 	tree.tint_index = counter % TreeObject.TINTS.size()
 	tree.position = Vector3(pos.x, _ground_y(pos.x, pos.z), pos.z)
 	tree.rotation.y = float((counter * 47) % 360) * 0.01
+	if not runtime.is_empty():
+		runtime["kind"] = "tree"
+		var gpos := Vector3(pos.x, _ground_y(pos.x, pos.z), pos.z)
+		runtime["position"] = [gpos.x, gpos.y, gpos.z]
+		EditorProps.apply_config_to_node(tree, runtime, true)
 	_ensure_editor_root().add_child(tree)
 	tree.add_to_group("editor_object")
 	placed.append(tree)
 	return tree
 
-func place_rock(model_index: int, pos: Vector3) -> RockObject:
+func place_rock(model_index: int, pos: Vector3, cfg: Dictionary = {}) -> RockObject:
 	var ps := load("res://scenes/vegetation/rock.tscn") as PackedScene
 	if ps == null:
 		return null
@@ -482,12 +623,19 @@ func place_rock(model_index: int, pos: Vector3) -> RockObject:
 	var rock := ps.instantiate() as RockObject
 	if rock == null:
 		return null
+	var runtime := EditorProps.copy_config(cfg) if not cfg.is_empty() else {}
 	rock.name = "EditorRock_%d" % counter
-	rock.model_index = clampi(model_index, 0, RockObject.MODELS.size() - 1)
+	var use_model := int(runtime.get("model", model_index)) if not runtime.is_empty() else model_index
+	rock.model_index = clampi(use_model, 0, RockObject.MODELS.size() - 1)
 	rock.size_scale = 1.2
 	rock.tint_index = counter % RockObject.TINTS.size()
 	rock.position = Vector3(pos.x, _ground_y(pos.x, pos.z), pos.z)
 	rock.rotation.y = float((counter * 73) % 360) * 0.01
+	if not runtime.is_empty():
+		runtime["kind"] = "rock"
+		var gpos := Vector3(pos.x, _ground_y(pos.x, pos.z), pos.z)
+		runtime["position"] = [gpos.x, gpos.y, gpos.z]
+		EditorProps.apply_config_to_node(rock, runtime, true)
 	_ensure_editor_root().add_child(rock)
 	rock.add_to_group("editor_object")
 	placed.append(rock)
@@ -510,16 +658,35 @@ func terrain_tool(mode: String, pos: Vector3, amount: float = TERRAIN_AMOUNT) ->
 
 # ---------- modify, transform and delete ----------
 
+func _record_component_edit(part: Node3D) -> void:
+	if sel_building != null and is_instance_valid(sel_building) and part != null and part.get_parent() == sel_building:
+		EditorProps.record_part_override(sel_building, part)
+
+func _sync_custom_meta(node: Node3D) -> void:
+	# Keep the saved configuration in step with direct transform / resize edits.
+	if node == null or not is_instance_valid(node):
+		return
+	if node.has_meta("editor_custom"):
+		var cfg = node.get_meta("editor_custom")
+		if cfg is Dictionary:
+			var c: Dictionary = cfg
+			c["position"] = EditorProps.arr3(node.position)
+			c["rotation"] = EditorProps.arr3(node.rotation_degrees)
+			c["scale"] = EditorProps.arr3(node.scale)
+			node.set_meta("editor_custom", c)
+
 func move_selected_to(pos: Vector3) -> bool:
 	if sel_component != null and is_instance_valid(sel_component) and sel_building != null and is_instance_valid(sel_building):
 		var local := sel_building.to_local(pos)
 		sel_component.position = Vector3(local.x, sel_component.position.y, local.z)
+		_record_component_edit(sel_component)
 		status_message = "Moved part %s." % sel_component.name
 		queue_redraw()
 		return true
 	if selected == null or not is_instance_valid(selected):
 		return false
 	selected.global_position = Vector3(pos.x, _ground_y(pos.x, pos.z), pos.z)
+	_sync_custom_meta(selected)
 	status_message = "Moved %s to %.1f, %.1f." % [selected.name, pos.x, pos.z]
 	queue_redraw()
 	return true
@@ -528,7 +695,14 @@ func rotate_selected(deg: float) -> bool:
 	var target := _transform_target()
 	if target == null:
 		return false
-	target.rotation.y += deg_to_rad(deg)
+	if target is VillageDoor:
+		(target as VillageDoor).set_base_yaw((target as VillageDoor).base_yaw + deg_to_rad(deg))
+	else:
+		target.rotation.y += deg_to_rad(deg)
+	if sel_component != null and target == sel_component:
+		_record_component_edit(target)
+	else:
+		_sync_custom_meta(target)
 	status_message = "Rotated %s by %+.0f degrees." % [target.name, deg]
 	queue_redraw()
 	return true
@@ -540,6 +714,10 @@ func scale_selected(factor: float) -> bool:
 	var s := target.scale
 	target.scale = Vector3(
 		clampf(s.x * factor, 0.1, 10.0), clampf(s.y * factor, 0.1, 10.0), clampf(s.z * factor, 0.1, 10.0))
+	if sel_component != null and target == sel_component:
+		_record_component_edit(target)
+	else:
+		_sync_custom_meta(target)
 	status_message = "Resized %s (x%.2f)." % [target.name, target.scale.x]
 	queue_redraw()
 	return true
@@ -567,6 +745,9 @@ func modify_selected_color(color: Color) -> bool:
 	var mat := VillageUtil.mat(color)
 	for m in meshes:
 		(m as MeshInstance3D).material_override = mat
+	EditorProps.set_visual_meta(target, color, 1.0, "matte", "none")
+	if sel_component != null and target == sel_component:
+		_record_component_edit(target)
 	status_message = "Recolored %s." % target.name
 	queue_redraw()
 	return true
@@ -585,6 +766,7 @@ func cycle_selected_color() -> bool:
 func delete_selected() -> bool:
 	if sel_component != null and is_instance_valid(sel_component):
 		var cname := str(sel_component.name)
+		EditorProps.mark_part_deleted(sel_building, cname)
 		var parent := sel_component.get_parent()
 		if parent != null:
 			parent.remove_child(sel_component)
@@ -693,6 +875,13 @@ func rebuild_building(spec: Dictionary) -> CityBuilding:
 	var in_city := world != null and is_instance_valid(world) and world.city != null and world.city.buildings.has(old)
 	var city_idx := world.city.buildings.find(old) if in_city else -1
 	var was_placed := placed.has(old)
+	var ov := EditorProps.capture_overrides(old)
+	if not ov.is_empty():
+		if not ov.has("common") or not (ov["common"] is Dictionary):
+			ov["common"] = {}
+		(ov["common"] as Dictionary)["position"] = EditorProps.arr3(old_pos)
+		(ov["common"] as Dictionary)["rotation"] = EditorProps.arr3(old_rot)
+		(ov["common"] as Dictionary)["scale"] = EditorProps.arr3(old_scale)
 	var new_b := CityBuilding.new()
 	new_b.configure(spec)
 	new_b.name = old_name
@@ -700,6 +889,8 @@ func rebuild_building(spec: Dictionary) -> CityBuilding:
 	new_b.rotation = old_rot
 	new_b.scale = old_scale
 	new_b.set_meta("editor_spec", spec.duplicate(true))
+	if not ov.is_empty():
+		new_b.set_meta("editor_overrides", ov.duplicate(true))
 	parent.remove_child(old)
 	old.queue_free()
 	parent.add_child(new_b)
@@ -721,6 +912,235 @@ func rebuild_building(spec: Dictionary) -> CityBuilding:
 	place_id = ""
 	queue_redraw()
 	return new_b
+
+# ---------- object editing panel (palette templates + selected objects) ----------
+
+# Build a configuration describing a node as it is now (for the editing panel).
+func config_from_node(node: Node3D, def_id := "") -> Dictionary:
+	if node == null or not is_instance_valid(node):
+		return {}
+	var cfg: Dictionary = {}
+	if node.has_meta("editor_custom") and node.get_meta("editor_custom") is Dictionary:
+		cfg = EditorProps.copy_config(node.get_meta("editor_custom") as Dictionary)
+	else:
+		if node is CityBuilding:
+			var b := node as CityBuilding
+			cfg = EditorProps.default_config({"id": "building_custom", "label": str(b.display_name), "type": "building", "style": b.style})
+			cfg["building"] = _building_spec(b)
+			cfg["def_id"] = "building_custom"
+		elif node is VillageDoor:
+			var d := node as VillageDoor
+			cfg = EditorProps.default_config({"id": "prop_door", "label": "Door", "type": "door"})
+			cfg["leaf_width"] = d.leaf_width
+			cfg["leaf_height"] = d.leaf_height
+			cfg["open_angle"] = absf(d.open_angle_deg)
+			cfg["open_time"] = d.open_time
+		else:
+			cfg = EditorProps.default_config({"id": "object_custom", "label": str(node.name), "type": "object"})
+			cfg["def_id"] = "object_custom"
+		cfg["name"] = str(node.name)
+	cfg["position"] = EditorProps.arr3(node.position)
+	cfg["rotation"] = EditorProps.arr3(node.rotation_degrees)
+	if node is VillageDoor:
+		cfg["rotation"] = [snappedf(node.rotation_degrees.x, 0.01), snappedf(rad_to_deg((node as VillageDoor).base_yaw), 0.01), snappedf(node.rotation_degrees.z, 0.01)]
+	cfg["scale"] = EditorProps.arr3(node.scale)
+	cfg["visible"] = node.visible
+	if node.has_meta("editor_visual") and node.get_meta("editor_visual") is Dictionary:
+		var vis: Dictionary = node.get_meta("editor_visual")
+		cfg["color"] = EditorProps.color_arr(EditorProps.to_color(vis.get("color", cfg.get("color", []))))
+		cfg["opacity"] = clampf(float(vis.get("opacity", 1.0)), 0.0, 1.0)
+		cfg["material"] = str(vis.get("material", "original"))
+		cfg["texture"] = str(vis.get("texture", "none"))
+		cfg["use_color"] = true
+	if def_id != "":
+		cfg["def_id"] = def_id
+	return cfg
+
+# Open the editing interface for the palette template of a buildable object.
+func open_template_editor(def_id: String) -> bool:
+	_ensure_library()
+	var info := item_info(def_id)
+	if info.is_empty() or str(info.get("type", "")) == "land":
+		return false
+	var cfg := library.get_config(def_id)
+	_panel_mode = "template"
+	_editing_object = null
+	_editing_backup = EditorProps.copy_config(cfg)
+	_editing_original = EditorProps.default_config(info)
+	_editing_building_spec = {}
+	pointer_reset()
+	object_panel.open_template(def_id, str(info.get("label", def_id)), cfg)
+	status_message = "Editing palette object: %s." % str(info.get("label", def_id))
+	queue_redraw()
+	return true
+
+# Open the editing interface for the currently selected placed object / part.
+func open_selected_editor() -> bool:
+	var t := _transform_target()
+	if t == null or not is_instance_valid(t):
+		return false
+	var cfg := config_from_node(t)
+	if cfg.is_empty():
+		return false
+	_panel_mode = "object"
+	_editing_object = t
+	_editing_backup = EditorProps.copy_config(cfg)
+	_editing_original = EditorProps.copy_config(cfg)
+	_editing_building_spec = (cfg.get("building", {}) as Dictionary).duplicate(true) if cfg.get("building", {}) is Dictionary else {}
+	move_mode = false
+	place_id = ""
+	pointer_reset()
+	object_panel.open_object(str(cfg.get("def_id", "")), str(t.name), cfg)
+	status_message = "Editing %s." % str(t.name)
+	queue_redraw()
+	return true
+
+func panel_open() -> bool:
+	return object_panel != null and object_panel.active
+
+func _on_panel_value_changed(cfg: Dictionary) -> void:
+	if _panel_mode == "object" and _editing_object != null and is_instance_valid(_editing_object):
+		var nb := _apply_config_to_object(_editing_object, cfg)
+		if nb != null and is_instance_valid(nb):
+			_editing_object = nb
+	status_message = "Preview: %s" % str(cfg.get("name", "object"))
+	queue_redraw()
+
+func _on_panel_applied(cfg: Dictionary) -> void:
+	if _panel_mode == "template":
+		var did := object_panel.def_id
+		if library != null and did != "":
+			library.set_config(did, cfg)
+			library.save()
+		status_message = "Saved palette object: %s." % str(cfg.get("name", did))
+	elif _panel_mode == "object":
+		var node := _editing_object
+		if node != null and is_instance_valid(node):
+			var nb := _apply_config_to_object(node, cfg)
+			if nb != null and is_instance_valid(nb):
+				_editing_object = nb
+				if nb.has_meta("editor_custom"):
+					nb.set_meta("editor_custom", EditorProps.copy_config(cfg))
+			status_message = "Applied properties to %s." % str(cfg.get("name", "object"))
+	_panel_mode = ""
+	_editing_object = null
+	_editing_backup = {}
+	_editing_original = {}
+	_editing_building_spec = {}
+	queue_redraw()
+
+func _on_panel_cancelled() -> void:
+	if _panel_mode == "object" and _editing_object != null and is_instance_valid(_editing_object) and not _editing_backup.is_empty():
+		var nb := _apply_config_to_object(_editing_object, _editing_backup)
+		if nb != null and is_instance_valid(nb):
+			_editing_object = nb
+	status_message = "Edit cancelled."
+	_panel_mode = ""
+	_editing_object = null
+	_editing_backup = {}
+	_editing_original = {}
+	_editing_building_spec = {}
+	queue_redraw()
+
+func _on_panel_reset() -> void:
+	if _panel_mode == "template":
+		var did := object_panel.def_id
+		if library != null and did != "":
+			library.reset_config(did)
+			var info := item_info(did)
+			object_panel.open_template(did, str(info.get("label", did)), library.get_config(did))
+			status_message = "Reset palette object to its original state."
+	elif _panel_mode == "object" and not _editing_original.is_empty():
+		var orig_def := str(_editing_original.get("def_id", ""))
+		var cfg := EditorProps.copy_config(_editing_original)
+		if library != null and orig_def != "" and library.has(orig_def):
+			var dcfg := library.default_config(orig_def)
+			if not dcfg.is_empty():
+				cfg = dcfg
+				if _editing_object != null and is_instance_valid(_editing_object):
+					cfg["position"] = EditorProps.arr3(_editing_object.position)
+					cfg["rotation"] = EditorProps.arr3(_editing_object.rotation_degrees)
+		if _editing_object != null and is_instance_valid(_editing_object):
+			var nb := _apply_config_to_object(_editing_object, cfg)
+			if nb != null and is_instance_valid(nb):
+				_editing_object = nb
+				object_panel.open_object(str(cfg.get("def_id", "")), str(nb.name), cfg)
+		status_message = "Reset properties to the original state."
+	queue_redraw()
+
+func _on_panel_duplicate() -> void:
+	duplicate_selected()
+
+func _on_panel_delete() -> void:
+	_panel_mode = ""
+	_editing_object = null
+	_editing_backup = {}
+	_editing_original = {}
+	_editing_building_spec = {}
+	delete_selected()
+	queue_redraw()
+
+# Apply a config to a node (live preview and Apply). Rebuilds a CityBuilding only when
+# its building settings changed. Returns the node that represents the object now.
+func _apply_config_to_object(node: Node3D, cfg: Dictionary) -> Node3D:
+	if node == null or not is_instance_valid(node):
+		return null
+	if node is CityBuilding:
+		var b := node as CityBuilding
+		var spec: Dictionary = (cfg.get("building", {}) as Dictionary).duplicate(true) if cfg.get("building", {}) is Dictionary else _building_spec(b)
+		spec["id"] = b.building_id
+		spec["district"] = b.district
+		if str(spec.get("name", "")) == "":
+			spec["name"] = b.display_name
+		var cur := _building_spec(b)
+		var differs := absf(float(spec.get("width", cur["width"])) - float(cur["width"])) > 0.001 \
+			or absf(float(spec.get("depth", cur["depth"])) - float(cur["depth"])) > 0.001 \
+			or int(spec.get("floors", cur["floors"])) != int(cur["floors"]) \
+			or int(spec.get("style", cur["style"])) != int(cur["style"]) \
+			or int(spec.get("wall", cur["wall"])) != int(cur["wall"]) \
+			or int(spec.get("roof", cur["roof"])) != int(cur["roof"])
+		if differs:
+			selected = b
+			sel_building = b
+			_clear_component()
+			var nb := rebuild_building(spec)
+			if nb != null:
+				EditorProps.apply_config_to_node(nb, cfg, true)
+				EditorProps.record_common_override(nb)
+				return nb
+		EditorProps.apply_config_to_node(b, cfg, true)
+		EditorProps.record_common_override(b)
+		return b
+	EditorProps.apply_config_to_node(node, cfg, true)
+	if node.get_parent() != null and node.get_parent().has_meta("editor_spec"):
+		EditorProps.record_part_override(node.get_parent() as Node3D, node)
+	return node
+
+# Create a copy of the selected object next to it (same saved configuration).
+func duplicate_selected() -> Node3D:
+	var src := selected
+	if src == null or not is_instance_valid(src):
+		return null
+	var offset := Vector3(1.6, 0.0, 1.6)
+	var new_node: Node3D = null
+	if src.has_meta("editor_custom") and src.get_meta("editor_custom") is Dictionary:
+		var cfg := EditorProps.copy_config(src.get_meta("editor_custom") as Dictionary)
+		new_node = spawn_saved_object(cfg, src.global_position + offset)
+		if new_node != null:
+			new_node.rotation = src.rotation
+			new_node.scale = src.scale
+	elif src is CityBuilding:
+		var b := src as CityBuilding
+		var cfg2 := config_from_node(b)
+		new_node = place_building(b.style, src.global_position + offset, cfg2)
+		if new_node != null:
+			new_node.rotation = src.rotation
+			new_node.scale = src.scale
+	if new_node != null:
+		select_node(new_node)
+		status_message = "Duplicated %s." % str(src.name)
+		queue_redraw()
+	return new_node
 
 # ---------- world tapping (raycast) ----------
 
@@ -810,6 +1230,23 @@ func palette_rect(i: int) -> Rect2:
 	var w := (p.size.x - 16.0 - 8.0) * 0.5
 	return Rect2(p.position.x + 8.0 + float(col) * (w + 8.0), p.position.y + 92.0 + float(row) * 56.0, w, 48.0)
 
+# Small EDIT button next to each palette item (opens the object editing interface).
+func palette_edit_rect(i: int) -> Rect2:
+	var items := palette_items(tab)
+	if i < 0 or i >= items.size():
+		return Rect2()
+	if str((items[i] as Dictionary).get("type", "")) == "land":
+		return Rect2()
+	var r := palette_rect(i)
+	return Rect2(r.end.x - 44.0, r.position.y + 4.0, 44.0, r.size.y - 8.0)
+
+func palette_main_rect(i: int) -> Rect2:
+	var r := palette_rect(i)
+	var er := palette_edit_rect(i)
+	if er.size.x <= 0.0:
+		return r
+	return Rect2(r.position.x, r.position.y, r.size.x - 48.0, r.size.y)
+
 func _row_rects(count: int, y: float) -> Array:
 	var gap := 6.0
 	var total_w := maxf(320.0, size.x - 16.0 - 324.0)
@@ -840,7 +1277,10 @@ func _rebuild_buttons() -> void:
 	for i in items.size():
 		var it: Dictionary = items[i]
 		var iid := str(it["id"])
-		_add_btn("pal_" + iid, str(it["label"]), palette_rect(i), place_id == iid)
+		_add_btn("pal_" + iid, str(it["label"]), palette_main_rect(i), place_id == iid)
+		var er := palette_edit_rect(i)
+		if er.size.x > 0.0:
+			_add_btn("edit_" + iid, "EDIT", er, false)
 	var has_sel := (selected != null and is_instance_valid(selected)) or (sel_component != null and is_instance_valid(sel_component))
 	if sel_component != null and is_instance_valid(sel_component):
 		var rb := building_row_rects(2)
@@ -859,9 +1299,9 @@ func _rebuild_buttons() -> void:
 			_add_btn(str(defs[i][0]), str(defs[i][1]), rb2[i], false)
 	var ids: Array = ["select"]
 	if sel_component != null and is_instance_valid(sel_component):
-		ids.append_array(["part_back", "move", "rot_minus", "rot_plus", "size_minus", "size_plus", "color", "delete"])
+		ids.append_array(["edit_object", "part_back", "move", "rot_minus", "rot_plus", "size_minus", "size_plus", "color", "delete"])
 	elif has_sel:
-		ids.append_array(["move", "rot_minus", "rot_plus", "size_minus", "size_plus", "color", "delete"])
+		ids.append_array(["edit_object", "move", "rot_minus", "rot_plus", "size_minus", "size_plus", "color", "delete"])
 	var row := action_row_rects(ids.size())
 	for i in ids.size():
 		var bid := str(ids[i])
@@ -877,6 +1317,8 @@ func button_rect(id: String) -> Rect2:
 
 func _input(event: InputEvent) -> void:
 	if not built or not active or not visible or not is_visible_in_tree():
+		return
+	if panel_open():
 		return
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
@@ -908,7 +1350,7 @@ func _in_world_area(pos: Vector2) -> bool:
 	return true
 
 func _pointer_down(index: int, pos: Vector2) -> void:
-	if not active:
+	if not active or panel_open():
 		return
 	# The Developer Mode button (on top of this overlay) handles its own taps.
 	if DeveloperHud.BTN_RECT.has_point(pos):
@@ -958,6 +1400,12 @@ func _on_button(id: String) -> void:
 		tab = id.substr(4)
 		place_id = ""
 		move_mode = false
+	elif id == "edit_object":
+		open_selected_editor()
+		return
+	elif id.begins_with("edit_"):
+		open_template_editor(id.substr(5))
+		return
 	elif id.begins_with("pal_"):
 		var iid := id.substr(4)
 		var info := item_info(iid)

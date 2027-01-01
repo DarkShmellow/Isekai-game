@@ -43,6 +43,10 @@ func _ready() -> void:
 	_build_inside()
 	_build_door()
 	_add_interior_lights()
+	if has_meta("editor_overrides"):
+		var ov = get_meta("editor_overrides")
+		if ov is Dictionary and not (ov as Dictionary).is_empty():
+			EditorProps.apply_overrides(self, ov)
 
 # One warm light next to each wall lantern of this layout (no shadows, short range,
 # cheap on phones). The meshes only glow; these lights light the room and furniture.

@@ -78,6 +78,12 @@ func _ready() -> void:
 	_build_roof()
 	_build_extras()
 	_build_furniture()
+	# Developer Mode edits saved on this building (exported templates and rebuilds keep
+	# their edited parts and properties).
+	if has_meta("editor_overrides"):
+		var ov = get_meta("editor_overrides")
+		if ov is Dictionary and not (ov as Dictionary).is_empty():
+			EditorProps.apply_overrides(self, ov)
 
 func door_outside() -> Vector3:
 	return to_global(Vector3(0.0, 0.0, depth * 0.5 + 1.0))

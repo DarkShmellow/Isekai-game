@@ -371,10 +371,18 @@ static func city_building_record(b: CityBuilding, template_id: String) -> Dictio
 		"furniture": furniture_list(b, str(b.name)),
 	}
 	rec.merge(world_xform(b))
+	if b.has_meta("editor_overrides") and b.get_meta("editor_overrides") is Dictionary:
+		rec["editor_overrides"] = jval(b.get_meta("editor_overrides"))
+	if b.has_meta("editor_custom") and b.get_meta("editor_custom") is Dictionary:
+		rec["editor_custom"] = jval(b.get_meta("editor_custom"))
 	return rec
 
 static func building_record(n: Node3D, kind: String, template_id: String) -> Dictionary:
 	var rec := instanced_record(n, "building" if TEMPLATE_BUILDING_KINDS.has(kind) else "prop", str(n.get_parent().name))
+	if n.has_meta("editor_overrides") and n.get_meta("editor_overrides") is Dictionary:
+		rec["editor_overrides"] = jval(n.get_meta("editor_overrides"))
+	if n.has_meta("editor_custom") and n.get_meta("editor_custom") is Dictionary:
+		rec["editor_custom"] = jval(n.get_meta("editor_custom"))
 	rec["building_kind"] = kind
 	rec["template"] = template_id
 	var markers := {}
@@ -496,6 +504,14 @@ static func template_key_for(n: Node3D) -> String:
 	return "village_" + base
 
 # A fresh, un-built node for a template scene (the project script fills it in on load).
+# Developer Mode edits (edited parts / colours / transforms) travel with the template.
+static func copy_editor_meta(src: Node, dst: Node) -> void:
+	for key in ["editor_overrides", "editor_custom", "editor_spec"]:
+		if src.has_meta(key):
+			var v = src.get_meta(key)
+			if v is Dictionary:
+				dst.set_meta(key, (v as Dictionary).duplicate(true))
+
 static func make_template_node(src: Node3D, id: String) -> Node3D:
 	if src is CityBuilding:
 		var sb := src as CityBuilding
@@ -505,6 +521,7 @@ static func make_template_node(src: Node3D, id: String) -> Node3D:
 		# Keep the original building_id: the interior layout (seeded by the id) stays the same.
 		b.name = "Template_" + id
 		b.transform = Transform3D.IDENTITY
+		copy_editor_meta(src, b)
 		return b
 	var scene := load(src.scene_file_path) as PackedScene
 	if scene == null:
@@ -513,6 +530,7 @@ static func make_template_node(src: Node3D, id: String) -> Node3D:
 	if n == null:
 		return null
 	copy_raw_props(src, n)
+	copy_editor_meta(src, n)
 	n.name = "Template_" + id
 	n.transform = Transform3D.IDENTITY
 	return n
@@ -687,6 +705,27 @@ static func _make_object_scene(world: World, objects: Array, scene_path: String,
 	root.free()
 	return {"scene": packed if err == OK else null, "count": count, "errors": errors}
 
+# One placeable Developer Mode object (custom shape or configured palette object).
+static func editor_object_record(n: Node) -> Dictionary:
+	if n == null or not (n is Node3D):
+		return {}
+	var n3 := n as Node3D
+	var rec := {
+		"name": str(n3.name), "class": n3.get_class(), "def_id": "", "config": {},
+		"groups": groups_of(n3), "collision": collision_summary(n3),
+		"component_counts": count_meshes(n3), "bounds": mesh_bounds(n3),
+	}
+	rec.merge(world_xform(n3))
+	if n3.has_meta("editor_custom") and n3.get_meta("editor_custom") is Dictionary:
+		var cfg: Dictionary = n3.get_meta("editor_custom")
+		rec["config"] = jval(cfg)
+		rec["def_id"] = str(cfg.get("def_id", ""))
+	if n3.has_meta("editor_spec") and n3.get_meta("editor_spec") is Dictionary:
+		rec["building_spec"] = jval(n3.get_meta("editor_spec"))
+	if n3.has_meta("editor_overrides") and n3.get_meta("editor_overrides") is Dictionary:
+		rec["editor_overrides"] = jval(n3.get_meta("editor_overrides"))
+	return rec
+
 # Marker scenes (furniture and NPCs): one lightweight Node3D per entry at its world
 # position with the full configuration in its metadata.
 static func make_marker_scene(root_name: String, items: Array, meta_key: String) -> PackedScene:
@@ -832,7 +871,7 @@ static func _object_chunk_name(o: Node) -> String:
 static func write_world_package(stage_dir: String, world: World) -> Dictionary:
 	var out := {"ok": false, "error": "", "counts": {}, "missing_assets": [], "warnings": [], "assets": {}}
 	var dir := stage_dir.path_join("World")
-	for sub in ["WorldConfiguration", "Terrain", "Buildings", "Vegetation", "Rocks", "Furniture", "NPCs", "Templates", "PlacementData"]:
+	for sub in ["WorldConfiguration", "Terrain", "Buildings", "Vegetation", "Rocks", "Furniture", "NPCs", "Templates", "PlacementData", "Editor"]:
 		if not ensure_dir(dir.path_join(sub)):
 			out["error"] = "Cannot create export folder: " + sub
 			return out
@@ -1189,6 +1228,30 @@ static func write_world_package(stage_dir: String, world: World) -> Dictionary:
 	if not save_packed(dir, "NPCs/NPCs.tscn", make_marker_scene("WorldNPCs", npcs, "npc")):
 		out["error"] = "Cannot write NPCs/NPCs.tscn"
 		return out
+	# ---------------- Developer Mode editor objects + saved templates ----------------
+	var editor_objects: Array = []
+	var editor_root := world.get_node_or_null("EditorObjects")
+	if editor_root != null:
+		for c in editor_root.get_children():
+			if c is Node3D:
+				var erec := editor_object_record(c)
+				if not erec.is_empty():
+					editor_objects.append(erec)
+	var editor_templates: Dictionary = EditorObjectLibrary.read_saved(EditorObjectLibrary.SAVE_PATH)
+	var editor_doc := {
+		"format": "isekai_editor_objects", "version": 1,
+		"note": "Developer Mode custom shapes, configured palette objects and saved object templates. Each object lists its full configuration (size, color, opacity, material, texture, collision, visibility, name, transform) so it can be spawned again with the same setup.",
+		"templates": jval(editor_templates),
+		"objects": editor_objects,
+		"object_count": editor_objects.size(),
+		"template_count": editor_templates.size(),
+	}
+	if not save_json(dir, "Editor/editor_objects.json", editor_doc):
+		out["error"] = "Cannot write Editor/editor_objects.json"
+		return out
+	if not save_packed(dir, "Editor/EditorObjects.tscn", make_marker_scene("EditorObjects", editor_objects, "editor_object")):
+		out["error"] = "Cannot write Editor/EditorObjects.tscn"
+		return out
 	# ---------------- placement data ----------------
 	var placements_doc := {
 		"format": "isekai_world_placements",
@@ -1199,6 +1262,7 @@ static func write_world_package(stage_dir: String, world: World) -> Dictionary:
 			"terrain": "Terrain/terrain.json", "city": "Buildings/city_plan.json",
 			"grass_cover": "Vegetation/grass_cover.json", "world": "WorldConfiguration/world.json",
 			"markers": "PlacementData/markers.json", "spawn_points": "PlacementData/spawn_points.json",
+			"editor_objects": "Editor/editor_objects.json", "editor_scene": "Editor/EditorObjects.tscn",
 		},
 		"counts": {
 			"trees": trees_out.size(), "rocks": rocks_out.size(),
@@ -1206,6 +1270,7 @@ static func write_world_package(stage_dir: String, world: World) -> Dictionary:
 			"city_buildings": city_building_records.size(), "city_instanced_props": city_instanced_props.size(),
 			"furniture": furniture.size(), "npcs": npcs.size(),
 			"templates": (tpl["order"] as Array).size(), "terrain_chunks": t.chunks.size(),
+			"editor_objects": editor_objects.size(), "editor_templates": editor_templates.size(),
 		},
 		"instanced_props": village_props + city_instanced_props,
 	}
@@ -1263,6 +1328,7 @@ static func write_world_package(stage_dir: String, world: World) -> Dictionary:
 		"templates": (tpl["order"] as Array).size(),
 		"markers": (world.village.markers.size() if world.village != null else 0) + (world.city.markers.size() if world.city != null else 0),
 		"buildings_scene_children": int(b_scene["count"]),
+		"editor_objects": editor_objects.size(), "editor_templates": editor_templates.size(),
 	}
 	var checks: Array = []
 	checks.append({"check": "terrain height grid complete", "ok": grid.size() == n * n})
@@ -1270,6 +1336,7 @@ static func write_world_package(stage_dir: String, world: World) -> Dictionary:
 	checks.append({"check": "rocks: all live objects exported", "ok": rocks_out.size() == world.env_objects.rocks.size() and int(rock_scene["count"]) == rocks_out.size()})
 	checks.append({"check": "buildings: all city buildings exported", "ok": world.city == null or city_building_records.size() == world.city.buildings.size()})
 	checks.append({"check": "templates: every building variant saved", "ok": (tpl["failed"] as Array).is_empty()})
+	checks.append({"check": "editor: all Developer Mode objects and templates exported", "ok": int(counts.get("editor_objects", 0)) == editor_objects.size()})
 	checks.append({"check": "no missing asset references", "ok": missing.is_empty()})
 	out["ok"] = true
 	out["counts"] = counts

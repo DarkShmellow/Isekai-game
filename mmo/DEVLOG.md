@@ -1160,3 +1160,25 @@ Add two separate export options inside the existing in-game Settings menu: **Exp
 
 ### APK / release
 - `IsekaiMMO-v17.apk`: versionCode 8, versionName 1.7, package `com.anotherworld.mmo`, same signing key; GitHub release `mmo-v17`. Project zip `mmo-world-editor-update-001.zip` (GitHub release `World_Editor_Update_001`).
+
+
+### Door Fix & Developer Mode Object Editor (1 Jan 2027, update 18)
+### Goal
+Fix the opening direction of doors on spawned houses and upgrade Developer Mode into a reusable object editor: EDIT on every buildable palette object, shape creation, type-specific properties, numeric fields, preview, Apply/Cancel, duplicate/delete/reset, saving and exporting of edited objects.
+
+### Door fix
+- `scripts/world/village/door.gd`: `interact(who)` now measures the caller side of the closed door plane in the door parent space (works for any house rotation / any spawned building). Outside -> leaf swings inward; inside -> leaf swings outward; the leaf turns away from the player. No caller (villager `open_door()` / `close_door()`) keeps the old direction from the sign of `open_angle_deg`. Leaf turns around the hinge (node origin), smooth sine ease tween on a continuous float angle (short way), collision follows the leaf. Added `base_yaw` / `set_base_yaw` for free-standing rotated doors; `closed_yaw()` helper.
+- Verified on existing rotated village house, spawned CityBuilding house at 37 degrees, existing city building and a free-standing rotated editor door.
+
+### Editor upgrade
+- `scripts/editor/editor_props.gd` (`EditorProps`): shared config defaults per palette type, material presets (original/matte/wood/stone/metal/glass/glowing) with opacity/transparency and existing project textures, shape mesh + collision builders (cube, sphere, cylinder, cone, capsule, pyramid), config apply to any node, building override capture/apply (common + per-part edits and deletions).
+- `scripts/editor/editor_object_library.gd` (`EditorObjectLibrary`): palette templates (defaults + saved edits) in `user://editor_objects.json`.
+- `scripts/editor/object_editor_panel.gd` (`EditorObjectPanel`): reusable sectioned editor panel with numeric `LineEdit` fields, toggles, cycle rows, colour swatches, 2D preview, scrolling, APPLY / CANCEL / RESET / DUPLICATE / DELETE; modal input.
+- `scripts/editor/world_editor.gd`: SHAPES tab (6 shapes), Door prop, EDIT button per palette object, `EDIT...` action, template/selected-object editing, live preview, duplicate, saved spawn (`spawn_saved_object`), building override recording for part edits, pointer reset when the panel opens.
+- `scripts/world/city/city_building.gd`, `scripts/world/village/house.gd`, `scripts/world/village/two_storey_house.gd`: apply `editor_overrides` after building.
+- `scripts/world/village/village_util.gd`: deterministic mesh/collider names so part edits stay attached to the same part across rebuilds and exports.
+- `scripts/export/world_export_builder.gd`: `World/Editor/editor_objects.json` + `EditorObjects.tscn`, manifest counts/checks/index, `editor_overrides` / `editor_custom` in building records, metadata copied into template scenes.
+- Tests: new `tests/test_editor_upgrade.gd` 104/104; `test_world_editor` 231, `foundation` 459, `city` 83 (BUILT_VERSION 18), `world_export` 200, `portal_dungeon` 79 all pass headless. Not seen on a screen or phone; Android keyboard and touch not tested on a device.
+
+### APK / release
+- `IsekaiMMO-v18.apk`: versionCode 9, versionName 1.8, package `com.anotherworld.mmo`, same signing key; GitHub release `mmo-v18`. Project zip `mmo-world-editor-upgrade-001.zip` (GitHub release `World_Editor_Upgrade_001`).

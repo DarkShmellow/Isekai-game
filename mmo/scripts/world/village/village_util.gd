@@ -25,6 +25,8 @@ static func box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, solid
 	var mesh := BoxMesh.new()
 	mesh.size = size
 	var mi := MeshInstance3D.new()
+	# Deterministic name (build order), so editor part edits survive rebuilds and exports.
+	mi.name = "Box_%d" % parent.get_child_count()
 	mi.mesh = mesh
 	mi.position = pos
 	mi.rotation_degrees = rot_deg
@@ -42,6 +44,7 @@ static func cyl(parent: Node3D, radius: float, height: float, pos: Vector3, colo
 	mesh.radial_segments = segments
 	mesh.rings = 1
 	var mi := MeshInstance3D.new()
+	mi.name = "Cyl_%d" % parent.get_child_count()
 	mi.mesh = mesh
 	mi.position = pos
 	mi.rotation_degrees = rot_deg
@@ -78,8 +81,10 @@ static func _attach(parent: Node3D, cs: CollisionShape3D, pos: Vector3, rot_deg:
 		body = body.get_parent()
 	if body == null or body == parent or not parent.is_inside_tree() or not (body as Node3D).is_inside_tree():
 		cs.transform = local_xf
+		cs.name = "Col_%d" % parent.get_child_count()
 		parent.add_child(cs)
 		return
 	var rel: Transform3D = (body as Node3D).global_transform.affine_inverse() * parent.global_transform * local_xf
+	cs.name = "Col_%d" % body.get_child_count()
 	body.add_child(cs)
 	cs.transform = rel
